@@ -39,7 +39,10 @@ import { generateTopoContours } from '../utils/topoContours';
 let debugOverlayModulePromise: Promise<typeof import('./PhysicsDebugOverlay')> | null = null;
 function loadDebugOverlayModule() {
   if (!debugOverlayModulePromise) {
-    debugOverlayModulePromise = import('./PhysicsDebugOverlay');
+    debugOverlayModulePromise = import('./PhysicsDebugOverlay').catch((err) => {
+      debugOverlayModulePromise = null;
+      throw err;
+    });
   }
   return debugOverlayModulePromise;
 }
@@ -51,7 +54,10 @@ const LazyPhysicsDebugOverlay = lazy(() =>
 let physicsModulePromise: Promise<typeof import('../physics/stagePhysics')> | null = null;
 function loadPhysicsModule() {
   if (!physicsModulePromise) {
-    physicsModulePromise = import('../physics/stagePhysics');
+    physicsModulePromise = import('../physics/stagePhysics').catch((err) => {
+      physicsModulePromise = null;
+      throw err;
+    });
   }
   return physicsModulePromise;
 }
@@ -224,12 +230,18 @@ export function MotionBentoStage({
     }, [clearPlateTransforms]);
 
     const prefetchPhysics = useCallback(() => {
-      void loadPhysicsModule();
-      void loadDebugOverlayModule();
+      void loadPhysicsModule().catch(() => {});
+      void loadDebugOverlayModule().catch(() => {});
     }, []);
 
     const ensurePhysicsEngine = useCallback(async (): Promise<StagePhysicsEngine | null> => {
-      const [mod] = await Promise.all([loadPhysicsModule(), loadDebugOverlayModule()]);
+      let mod: typeof import('../physics/stagePhysics');
+      try {
+        [mod] = await Promise.all([loadPhysicsModule(), loadDebugOverlayModule()]);
+      } catch {
+        return null;
+      }
+      if (!stageRef.current) return null;
       if (!engineRef.current) {
         engineRef.current = new mod.StagePhysicsEngine({
           onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),

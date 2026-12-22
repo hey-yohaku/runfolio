@@ -59,14 +59,11 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
   };
 }
 
-/**
- * Loads real Garmin China Personal API synced activities from /data/activities.json
- * (the exact format written by scripts/sync-garmin-api.mjs & scripts/import-garmin.mjs),
- * falling back to /data/runs.json or mock data only when absent.
- */
-export async function loadRunsDataset(): Promise<RunsDataset> {
+let datasetPromise: Promise<RunsDataset> | null = null;
+
+async function fetchRunsDataset(): Promise<RunsDataset> {
   try {
-    const res = await fetch('/data/activities.json', { credentials: 'omit' });
+    const res = await fetch('/data/activities.json');
     if (res.ok) {
       const raw = (await res.json()) as GarminActivityRecord[];
       if (Array.isArray(raw) && raw.length > 0) {
@@ -112,4 +109,19 @@ export async function loadRunsDataset(): Promise<RunsDataset> {
 
   const { createMockDataset } = await import('./mockRuns');
   return createMockDataset();
+}
+
+/**
+ * Loads real Garmin China Personal API synced activities from /data/activities.json
+ * (the exact format written by scripts/sync-garmin-api.mjs & scripts/import-garmin.mjs),
+ * deduplicated as a single in-flight promise so React StrictMode never double-fetches.
+ */
+export function loadRunsDataset(): Promise<RunsDataset> {
+  if (!datasetPromise) {
+    datasetPromise = fetchRunsDataset().catch((err) => {
+      datasetPromise = null;
+      throw err;
+    });
+  }
+  return datasetPromise;
 }

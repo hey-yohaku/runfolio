@@ -266,6 +266,7 @@ export const RealStreetMap = memo(function RealStreetMap({
         if (lastFittedKeyRef.current !== fitKey) {
           lastFittedKeyRef.current = fitKey;
           map.whenReady(() => {
+            if (mapRef.current !== map) return;
             map.invalidateSize();
             const prefersReduced =
               window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
