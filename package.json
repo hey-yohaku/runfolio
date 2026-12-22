@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "browserslist": [
     "> 0.5%",
     "last 2 versions",
@@ -11,8 +14,9 @@
   "scripts": {
     "dev": "vite",
     "cf:dev": "cf dev",
-    "build": "tsc -b && cf build",
-    "build:vite": "VITE_NO_CLOUDFLARE=1 tsc -b && VITE_NO_CLOUDFLARE=1 vite build",
+    "build": "npm run data:slim && tsc -b && cf build",
+    "build:vite": "npm run data:slim && VITE_NO_CLOUDFLARE=1 tsc -b && VITE_NO_CLOUDFLARE=1 vite build",
+    "data:slim": "node scripts/build-runtime-data.mjs",
     "preview": "cf previews deploy",
     "deploy": "npm run build && cf deploy --prebuilt",
     "sync:garmin": "node scripts/sync-garmin-api.mjs",

@@ -14,7 +14,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: deploy
@@ -23,14 +23,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
-    env:
-      GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
-      GARMIN_REGION: cn
-      GARMIN_MAX_HR: ${{ vars.GARMIN_MAX_HR }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -48,9 +44,16 @@ jobs:
         run: npm test
 
       - name: Sync Garmin data
-        if: env.GARMIN_PERSONAL_API_KEY != ''
         shell: bash
+        env:
+          GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
+          GARMIN_REGION: cn
+          GARMIN_MAX_HR: ${{ vars.GARMIN_MAX_HR }}
         run: |
+          if [ -z "$GARMIN_PERSONAL_API_KEY" ]; then
+            echo "GARMIN_PERSONAL_API_KEY 未配置，跳过 Garmin 同步"
+            exit 0
+          fi
           set +e
           args=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
@@ -84,11 +87,21 @@ jobs:
         run: npm run build:vite && npm run og:generate && npm run sitemap:update && npm run build
 
       - name: Deploy to Cloudflare
-        if: (github.event_name != 'schedule' || steps.commit.outputs.changed == 'true') && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        run: npx cf deploy --prebuilt --message "sync ${{ github.sha }}" --tag "${{ github.run_number }}"
+        id: deploy
+        if: github.event_name != 'schedule' || steps.commit.outputs.changed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID 未配置，跳过部署"
+            exit 0
+          fi
+          npx cf deploy --prebuilt --message "sync ${{ github.sha }}" --tag "${{ github.run_number }}"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
 
       - name: Ping IndexNow (Bing / Yandex / Naver)
-        if: (github.event_name != 'schedule' || steps.commit.outputs.changed == 'true') && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: steps.deploy.outputs.deployed == 'true'
         continue-on-error: true
         run: |
           sleep 5

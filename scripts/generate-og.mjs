@@ -136,7 +136,7 @@ const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0]
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '')
   const target = path.resolve(DIST_DIR, rel)
-  if (!target.startsWith(DIST_DIR) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+  if ((target !== DIST_DIR && !target.startsWith(DIST_DIR + path.sep)) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
     res.writeHead(404)
     res.end('Not Found')
     return

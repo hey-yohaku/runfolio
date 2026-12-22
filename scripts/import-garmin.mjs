@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { XMLParser } from 'fast-xml-parser'
 import { parse as parseCsv } from 'csv-parse/sync'
-import { buildSplits, computeElevationGain, finalize, haversine, inferType, parseFitBuffer, writeJsonAtomic } from './garmin-common.mjs'
+import { buildSplits, computeElevationGain, finalize, formatLocalIso, haversine, inferType, parseFitBuffer, writeJsonAtomic } from './garmin-common.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const RAW_DIR = path.resolve(__dirname, '../data/raw')
@@ -41,7 +41,7 @@ function parseGpx(content, fileName) {
   const firstTime = timestamps.find(Boolean)
   const lastTime = [...timestamps].reverse().find(Boolean)
   const durationSec = firstTime && lastTime ? Math.round((new Date(lastTime) - new Date(firstTime)) / 1000) : 0
-  const date = firstTime ? new Date(firstTime).toISOString().slice(0, 19) : new Date().toISOString().slice(0, 19)
+  const date = firstTime ? formatLocalIso(firstTime) : formatLocalIso(new Date())
   const validHrs = hrs.filter((h) => h > 0)
   return {
     id: `gpx-${path.basename(fileName)}`,
@@ -101,7 +101,7 @@ function parseGarminCsv(content, fileName) {
     if (Number.isNaN(parsedDate.getTime())) continue
     out.push({
       id: `csv-${path.basename(fileName)}-${dateStr}`,
-      date: parsedDate.toISOString().slice(0, 19),
+      date: formatLocalIso(parsedDate),
       name: title,
       type: inferType(title, distanceKm),
       city: '未知',

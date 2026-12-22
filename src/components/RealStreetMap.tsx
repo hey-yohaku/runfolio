@@ -183,8 +183,8 @@ export const RealStreetMap = memo(function RealStreetMap({
 
     const hasFocus = Boolean(focusedRun);
 
-    const irisPrimary = theme === 'dark' ? '#7c85f2' : '#525bce';
-    const irisDim = theme === 'dark' ? '#646ee0' : '#6871dc';
+    const irisPrimary = 'var(--iris)';
+    const irisDim = 'var(--iris-dim)';
 
     const allBounds = L.latLngBounds([]);
 
@@ -242,21 +242,21 @@ export const RealStreetMap = memo(function RealStreetMap({
       const pinSize = isMinimal ? 8 : 10;
       const startIcon = L.divIcon({
         className: '',
-        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid #ffffff;box-shadow:0 1px 4px rgba(82,91,206,0.35);"></div>`,
+        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid var(--on-iris);box-shadow:0 1px 4px rgb(var(--iris-rgb) / 0.35);"></div>`,
         iconSize: [pinSize, pinSize],
         iconAnchor: [pinSize / 2, pinSize / 2],
       });
 
-      L.marker(startPt, { icon: startIcon, interactive: false }).addTo(focusGroup);
+      L.marker(startPt, { icon: startIcon, interactive: false, keyboard: false }).addTo(focusGroup);
 
       if (!isMinimal) {
         const endIcon = L.divIcon({
           className: '',
-          html: `<div style="width:10px;height:10px;border-radius:2px;background:#111214;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>`,
+          html: `<div style="width:10px;height:10px;border-radius:2px;background:var(--map-pin-end);border:2px solid var(--on-iris);box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>`,
           iconSize: [10, 10],
           iconAnchor: [5, 5],
         });
-        L.marker(endPt, { icon: endIcon, interactive: false }).addTo(focusGroup);
+        L.marker(endPt, { icon: endIcon, interactive: false, keyboard: false }).addTo(focusGroup);
       }
 
       const bounds = activePoly.getBounds();
@@ -324,12 +324,12 @@ export const RealStreetMap = memo(function RealStreetMap({
   }, [runs, focusedRun, theme, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
 
   return (
-    <div className={`relative w-full h-full map-style-${mapStyle} ${className}`}>
-      <div
-        ref={containerRef}
-        className="w-full h-full"
-        aria-label="真实街道跑步 GPS 轨迹地图"
-      />
+    <div
+      className={`relative w-full h-full map-style-${mapStyle} ${className}`}
+      role="group"
+      aria-label="真实街道跑步 GPS 轨迹地图"
+    >
+      <div ref={containerRef} className="w-full h-full" />
       {tileOffline && (
         <div
           className="absolute top-3 left-3 z-[400] px-3 py-1.5 rounded-[4px] text-[11px] font-din border"

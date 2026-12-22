@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown } from 'lucide-react';
-import type { RunActivity, ThemeMode } from '../types/run';
+import type { RunActivity } from '../types/run';
 import {
   RUN_TYPE_LABEL_ZH,
   formatDistance,
@@ -17,7 +17,6 @@ interface CircuitLogSectionProps {
   onYearChange: (year: string) => void;
   runs: RunActivity[];
   isLoading?: boolean;
-  theme: ThemeMode;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
@@ -47,13 +46,12 @@ function inferRunTypeLabel(run: RunActivity): string {
   return '轻松跑';
 }
 
-export function CircuitLogSection({
+export const CircuitLogSection = memo(function CircuitLogSection({
   years,
   selectedYear,
   onYearChange,
   runs,
   isLoading = false,
-  theme,
 }: CircuitLogSectionProps) {
   const [visibleCount, setVisibleCount] = useState(12);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -155,7 +153,7 @@ export function CircuitLogSection({
     }
     return map;
   }, [shown]);
-  const strokeColor = theme === 'dark' ? '#7c85f2' : '#525bce';
+  const strokeColor = 'var(--iris)';
 
   const renderSortHeader = (
     key: SortKey,
@@ -268,7 +266,7 @@ export function CircuitLogSection({
                       }`}
                       style={{
                         backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
-                        color: active ? '#ffffff' : 'var(--ink)',
+                        color: active ? 'var(--on-iris)' : 'var(--ink)',
                       }}
                     >
                       <span className={yr === 'ALL' ? 'font-cjk' : 'font-din'}>
@@ -550,4 +548,4 @@ export function CircuitLogSection({
       </div>
     </section>
   );
-}
+});

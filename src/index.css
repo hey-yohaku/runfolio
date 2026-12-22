@@ -82,6 +82,20 @@
   --map-bg: #f5f5f4;
   --scrim: rgba(17, 19, 24, 0.56);
   --plate-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  /* Fixed brand / poster / map tokens (single solid colors controlled here) */
+  --iris-plate: #525bce;
+  --iris-dim: #6871dc;
+  --iris-rgb: 82, 91, 206;
+  --on-iris: #ffffff;
+  --on-iris-rgb: 255, 255, 255;
+  --poster-bg: #f3f3f2;
+  --poster-ink: #111318;
+  --poster-ink-secondary: #5c6169;
+  --header-bg: rgba(245, 245, 244, 0.78);
+  --climb-footer-bg: #111318;
+  --map-pin-end: #111214;
+  --danger: #e11d48;
+  --danger-rgb: 225, 29, 72;
   /* Motion tokens (Emil Kowalski / aiforui.dev strong curves) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -106,6 +120,12 @@
   --map-bg: #111318;
   --scrim: rgba(6, 7, 10, 0.84);
   --plate-shadow: none;
+  --iris-dim: #646ee0;
+  --iris-rgb: 124, 133, 242;
+  --header-bg: rgba(9, 10, 12, 0.78);
+  --climb-footer-bg: #090a0c;
+  --danger: #fb7185;
+  --danger-rgb: 251, 113, 133;
 }
 
 @layer base {
@@ -215,17 +235,20 @@
   filter: brightness(1.18) contrast(1.45);
 }
 
+/* Map attribution: intentionally tiny and faint, but always present for tile provider terms */
 .leaflet-control-attribution {
-  background: var(--surface) !important;
+  background: transparent !important;
   color: var(--ink-muted) !important;
-  font-size: 11px !important;
-  padding: 2px 8px !important;
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  font-size: 8px !important;
+  line-height: 1.25 !important;
+  padding: 0 4px 1px 6px !important;
+  border: 0 !important;
+  opacity: 0.5;
 }
 
 .leaflet-control-attribution a {
-  color: var(--ink-secondary) !important;
+  color: inherit !important;
+  text-decoration: none;
 }
 
 .leaflet-control-zoom {

@@ -130,7 +130,6 @@ export function App() {
           onYearChange={handleYearChange}
           runs={filteredRuns}
           isLoading={isLoading}
-          theme={theme}
         />
       </main>
 

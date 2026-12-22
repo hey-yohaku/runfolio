@@ -43,8 +43,15 @@ export const PhysicsDebugOverlay = forwardRef<
       if (!ctx) return;
 
       const isDark = theme === 'dark';
-      const irisSolid = isDark ? '#7c85f2' : '#525bce';
-      const irisRgb = isDark ? '124, 133, 242' : '82, 91, 206';
+      const css = getComputedStyle(document.documentElement);
+      const irisSolid =
+        css.getPropertyValue('--iris').trim() || (isDark ? '#7c85f2' : '#525bce');
+      const irisRgb =
+        css.getPropertyValue('--iris-rgb').trim() || (isDark ? '124, 133, 242' : '82, 91, 206');
+      const danger =
+        css.getPropertyValue('--danger').trim() || (isDark ? '#fb7185' : '#e11d48');
+      const dangerRgb =
+        css.getPropertyValue('--danger-rgb').trim() || (isDark ? '251, 113, 133' : '225, 29, 72');
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -67,7 +74,7 @@ export const PhysicsDebugOverlay = forwardRef<
 
       // Floor status line at bottom of arena
       ctx.save();
-      ctx.strokeStyle = frame.floorOn ? irisSolid : 'rgba(239, 68, 68, 0.65)';
+      ctx.strokeStyle = frame.floorOn ? irisSolid : `rgba(${dangerRgb}, 0.65)`;
       ctx.lineWidth = 2;
       if (!frame.floorOn) ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -128,13 +135,13 @@ export const PhysicsDebugOverlay = forwardRef<
           const ex = b.x + b.vx * scale;
           const ey = b.y + b.vy * scale;
           ctx.save();
-          ctx.strokeStyle = isDark ? '#fb7185' : '#e11d48';
+          ctx.strokeStyle = danger;
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(b.x, b.y);
           ctx.lineTo(ex, ey);
           ctx.stroke();
-          ctx.fillStyle = isDark ? '#fb7185' : '#e11d48';
+          ctx.fillStyle = danger;
           ctx.beginPath();
           ctx.arc(ex, ey, 3, 0, Math.PI * 2);
           ctx.fill();
@@ -145,7 +152,7 @@ export const PhysicsDebugOverlay = forwardRef<
       for (const imp of frame.impulses) {
         const alpha = Math.max(0, 1 - imp.age / 0.55);
         const radius = 8 + Math.min(26, imp.magnitude * 0.45) + imp.age * 24;
-        const impRgb = isDark ? '251, 113, 133' : '225, 29, 72';
+        const impRgb = dangerRgb;
         ctx.save();
         ctx.strokeStyle = `rgba(${impRgb}, ${alpha.toFixed(2)})`;
         ctx.lineWidth = 1.5;

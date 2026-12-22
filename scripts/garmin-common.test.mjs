@@ -10,6 +10,7 @@ import {
   normalizeSplitElevation,
   computeElevationGain,
   finalize,
+  formatLocalIso,
   writeJsonAtomic,
 } from './garmin-common.mjs'
 import { computeHrZones, computeHrReserveFloors, extractZoneThresholds, fetchGarminHrZoneConfig } from './sync-garmin-api.mjs'
@@ -210,4 +211,13 @@ test('writeJsonAtomic 原子写入 JSON 文件', () => {
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ id: 'a' }])
   assert.equal(fs.readdirSync(dir).length, 1)
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('formatLocalIso 统一为本地时间字符串并避免时区偏移', () => {
+  assert.equal(formatLocalIso('2026-12-22 09:38:48'), '2026-12-22T09:38:48')
+  assert.equal(formatLocalIso('2026-12-22T09:38:48'), '2026-12-22T09:38:48')
+  const local = new Date(2026, 11, 22, 9, 38, 48)
+  assert.equal(formatLocalIso(local), '2026-12-22T09:38:48')
+  assert.equal(formatLocalIso(local.toISOString()), '2026-12-22T09:38:48')
+  assert.match(formatLocalIso('2026-12-22T01:38:48Z'), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
 })

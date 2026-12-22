@@ -16,7 +16,7 @@ interface GarminActivityRecord {
   elevationGainM?: number;
   calories?: number;
   route?: LatLngPoint[];
-  splits?: { km: number; paceSec: number; hr?: number; elevM?: number }[];
+  splits?: (number | { km?: number; paceSec: number; hr?: number; elevM?: number })[];
   note?: string;
 }
 
@@ -52,7 +52,9 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
     location,
     gpsPoints: Array.isArray(item.route) ? item.route : [],
     paceSplits: Array.isArray(item.splits)
-      ? item.splits.map((s) => s.paceSec).filter((n) => Number.isFinite(n) && n > 0)
+      ? item.splits
+          .map((s) => (typeof s === 'number' ? s : s?.paceSec))
+          .filter((n): n is number => Number.isFinite(n) && n > 0)
       : undefined,
     storyNote: item.note?.trim() || undefined,
     source: 'garmin',
@@ -62,51 +64,36 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
 let datasetPromise: Promise<RunsDataset> | null = null;
 
 async function fetchRunsDataset(): Promise<RunsDataset> {
-  try {
-    const res = await fetch('/data/activities.json');
-    if (res.ok) {
+  // 生产环境优先读取构建期生成的精简数据，开发环境直接读取完整 activities.json
+  const sources = import.meta.env.DEV
+    ? ['/data/activities.json']
+    : ['/data/activities.slim.json', '/data/activities.json'];
+  for (const url of sources) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
       const raw = (await res.json()) as GarminActivityRecord[];
-      if (Array.isArray(raw) && raw.length > 0) {
-        const runs = raw
-          .filter((a) => a && Number(a.distanceKm) > 0)
-          .map(adaptGarminActivity)
-          .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-        return {
-          version: 2,
-          athlete: 'Gavin',
-          city: runs[0]?.city ?? '中国',
-          updatedAt: runs[0]?.startedAt ?? new Date().toISOString(),
-          source: 'garmin',
-          deviceDefault: 'Garmin',
-          runs,
-        };
-      }
+      if (!Array.isArray(raw) || raw.length === 0) continue;
+      const runs = raw
+        .filter((a) => a && Number(a.distanceKm) > 0)
+        .map(adaptGarminActivity)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+      if (runs.length === 0) continue;
+      return {
+        version: 2,
+        athlete: 'Gavin',
+        city: runs[0]?.city ?? '中国',
+        updatedAt: runs[0]?.startedAt ?? new Date().toISOString(),
+        source: 'garmin',
+        deviceDefault: 'Garmin',
+        runs,
+      };
+    } catch {
+      // 尝试下一个数据源
     }
-  } catch {
-    // Fall through to legacy runs.json or mock fallback
   }
 
-  try {
-    const res = await fetch('/data/runs.json');
-    if (res.ok) {
-      const data = (await res.json()) as Partial<RunsDataset>;
-      if (Array.isArray(data.runs) && data.runs.length > 0) {
-        return {
-          version: 2,
-          athlete: data.athlete ?? 'Gavin',
-          city: data.city ?? '上海 · Shanghai',
-          updatedAt: data.updatedAt ?? new Date().toISOString(),
-          source: data.source ?? 'garmin',
-          deviceDefault: data.deviceDefault ?? 'Garmin',
-          marathonPb: data.marathonPb,
-          runs: [...data.runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
-        };
-      }
-    }
-  } catch {
-    // Fallback to mock archive when no synced data exists yet
-  }
-
+  console.warn('[data] 未加载到跑步数据，回退到本地示例数据');
   const { createMockDataset } = await import('./mockRuns');
   return createMockDataset();
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Github, Link2, Mail, User } from 'lucide-react';
 
 type IdentityKey = 'name' | 'website' | 'email' | 'github';
@@ -79,7 +79,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
  * slice of `gavin@run.atgavin.com` in Periwinkle Iris and glides a GPU-composited dashed
  * architectural bracket (`transform` + `clip-path`, zero layout reflow) beneath it.
  */
-export function IdentityHighlightCard() {
+export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
   const [activeKey, setActiveKey] = useState<IdentityKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<IdentityKey | null>(null);
   const [bracket, setBracket] = useState<BracketMetrics>({
@@ -189,16 +189,12 @@ export function IdentityHighlightCard() {
 
   const handleAction = useCallback(
     async (item: IdentityItem) => {
-      // On touchscreens (no hover), first tap previews the purple highlight + bracket; second tap triggers link/copy
+      // On touchscreens (no hover), first tap previews the purple highlight + bracket; second tap triggers copy
       if (lastPointerTypeRef.current === 'touch' && activeKey !== item.key) {
         handleSelect(item.key);
         return;
       }
       handleSelect(item.key);
-      if (item.href) {
-        window.open(item.href, '_blank', 'noopener,noreferrer');
-        return;
-      }
       if (item.copyText) {
         const ok = await copyToClipboard(item.copyText);
         if (!ok || !mountedRef.current) return;
@@ -330,6 +326,9 @@ export function IdentityHighlightCard() {
         className="flex items-center justify-center gap-2.5 max-[1099px]:gap-3.5"
         role="group"
         aria-label="个人名片与社交链接"
+        onMouseMove={() => {
+          if (lastPointerTypeRef.current === 'touch') lastPointerTypeRef.current = 'mouse';
+        }}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node)) {
             clearActive();
@@ -339,32 +338,63 @@ export function IdentityHighlightCard() {
         {ITEMS.map((item) => {
           const isCurrent = activeKey === item.key;
           const isDimmed = activeKey !== null && !isCurrent;
+          const sharedProps = {
+            'aria-label': item.ariaLabel,
+            onPointerDown: (e: ReactPointerEvent) => {
+              lastPointerTypeRef.current = e.pointerType;
+            },
+            onKeyDown: () => {
+              lastPointerTypeRef.current = 'keyboard';
+            },
+            onMouseEnter: () => {
+              if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
+            },
+            onFocus: () => {
+              if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
+            },
+            className:
+              'w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]',
+            style: {
+              color: isCurrent ? 'var(--ink)' : 'var(--ink-muted)',
+              opacity: isDimmed ? 0.45 : 1,
+            },
+          };
+          if (item.href) {
+            return (
+              <a
+                key={item.key}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                {...sharedProps}
+                onClick={(e) => {
+                  if (lastPointerTypeRef.current === 'touch' && activeKey !== item.key) {
+                    e.preventDefault();
+                    handleSelect(item.key);
+                    return;
+                  }
+                  handleSelect(item.key);
+                }}
+              >
+                {renderIcon(item.key)}
+              </a>
+            );
+          }
           return (
             <button
               key={item.key}
               type="button"
-              aria-label={item.ariaLabel}
-              onPointerDown={(e) => {
-                lastPointerTypeRef.current = e.pointerType;
-              }}
-              onMouseEnter={() => {
-                if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
-              }}
-              onFocus={() => {
-                if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
-              }}
+              {...sharedProps}
               onClick={() => void handleAction(item)}
-              className="w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]"
-              style={{
-                color: isCurrent ? 'var(--ink)' : 'var(--ink-muted)',
-                opacity: isDimmed ? 0.45 : 1,
-              }}
             >
               {renderIcon(item.key)}
             </button>
           );
         })}
       </div>
+      <span className="sr-only" role="status" aria-live="polite">
+        {activeKey && copiedKey === activeKey ? `${activeItem?.label ?? ''} 已复制` : ''}
+      </span>
     </div>
   );
-}
+});

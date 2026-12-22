@@ -230,6 +230,21 @@ export function buildSplits(route, timestamps, hrs, elevs) {
   return splits
 }
 
+/** 将时间戳/字符串统一为本地时间 YYYY-MM-DDTHH:mm:ss（无时区后缀），避免 toISOString 造成时区偏移 */
+export function formatLocalIso(value) {
+  const pad = (n) => String(n).padStart(2, '0')
+  const fromDate = (d) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  if (value === undefined || value === null || value === '') return fromDate(new Date())
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? fromDate(new Date()) : fromDate(value)
+  const str = String(value).trim()
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(str) && !/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(str)) {
+    return str.replace(' ', 'T').slice(0, 19)
+  }
+  const d = new Date(str)
+  return Number.isNaN(d.getTime()) ? fromDate(new Date()) : fromDate(d)
+}
+
 /** 将每公里爬升按比例归一到 Garmin 统计的总爬升，避免分段累加虚高 */
 export function normalizeSplitElevation(splits, targetM) {
   if (!splits || splits.length === 0) return splits || []
@@ -335,7 +350,7 @@ export async function parseFitBuffer(buffer, fileName) {
       elevs.push(Number(rec.enhanced_altitude ?? rec.altitude ?? 0))
     }
   }
-  const date = s.start_time ? new Date(s.start_time).toISOString().slice(0, 19) : new Date().toISOString().slice(0, 19)
+  const date = formatLocalIso(s.start_time || new Date())
   const distanceKm = (s.total_distance || 0) / 1000
   return {
     id: `fit-${path.basename(fileName)}`,

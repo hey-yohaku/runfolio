@@ -32,6 +32,7 @@ import {
   buildSplits,
   extractCityFromLocation,
   finalize,
+  formatLocalIso,
   inferType,
   parseFitData,
   writeJsonAtomic,
@@ -369,18 +370,6 @@ export function computeHrZones(records, durationSec, maxHr, customThresholds = n
   return totals.map((t) => Math.round(t))
 }
 
-function toLocalIso(value) {
-  if (!value) return new Date().toISOString().slice(0, 19)
-  const str = String(value).trim()
-  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(str)) return str.replace(' ', 'T').slice(0, 19)
-  const d = new Date(str)
-  if (!Number.isNaN(d.getTime())) {
-    const p = (n) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
-  }
-  return new Date().toISOString().slice(0, 19)
-}
-
 /* ---------------- build activity ---------------- */
 async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThresholds = null, zone1Floor = 0) {
   const activityId = item.activityId
@@ -424,7 +413,7 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
     item.averageRunningCadenceInStepsPerMinute || (s.avg_running_cadence ? s.avg_running_cadence * 2 : 0)
   const elev = item.elevationGain ?? item.totalAscent ?? s.total_ascent ?? 0
   const calories = item.calories || s.total_calories || 0
-  const date = toLocalIso(item.startTimeLocal || item.startTimeGMT || s.start_time)
+  const date = formatLocalIso(item.startTimeLocal || item.startTimeGMT || s.start_time)
   const hrZones = computeHrZones(records, durationSec, personalMaxHr, zoneThresholds, zone1Floor)
 
   const raw = {
@@ -491,10 +480,14 @@ async function main() {
       existing = []
     }
   }
-  // 只保留来自 Garmin 的活动；示例 mock 数据（act-* / mock-*）在首次真实同步时移除
-  const isGarmin = (a) => String(a.id).startsWith('garmin-')
-  const hadMock = existing.some((a) => !isGarmin(a))
-  const byId = new Map(existing.filter(isGarmin).map((a) => [a.id, a]))
+  // 只移除示例 mock 数据，保留 Garmin 同步活动与本地导入的 GPX / CSV / FIT 活动
+  const isMock = (a) =>
+    !a ||
+    a.source === 'mock' ||
+    /^(act|mock)-/.test(String(a.id)) ||
+    /^\d{4}-\d{3}$/.test(String(a.id))
+  const hadMock = existing.some(isMock)
+  const byId = new Map(existing.filter((a) => a && !isMock(a)).map((a) => [a.id, a]))
 
   let skipped = 0
   const toSync = []
