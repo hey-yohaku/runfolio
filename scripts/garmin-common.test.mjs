@@ -16,7 +16,7 @@ import {
   writeJsonAtomic,
 } from './garmin-common.mjs'
 import { computeHrZones, computeHrReserveFloors, extractZoneThresholds, fetchGarminHrZoneConfig, isMockActivity } from './sync-garmin-api.mjs'
-import { buildSlimActivities } from './build-runtime-data.mjs'
+import { buildRouteFiles, buildSlimActivities } from './build-runtime-data.mjs'
 
 test('extractCityFromLocation 从 Garmin locationName 提取城市', () => {
   assert.equal(extractCityFromLocation('运城市'), '运城')
@@ -240,8 +240,8 @@ test('isMockActivity 只移除示例数据，保留本地导入活动', () => {
   assert.equal(isMockActivity({ id: 'fit-run.fit' }), false)
 })
 
-test('buildSlimActivities 精简运行时字段并保留轨迹与配速', () => {
-  const out = buildSlimActivities([
+test('buildSlimActivities 精简运行时字段并把轨迹拆分到独立文件', () => {
+  const input = [
     {
       id: 'garmin-1',
       date: '2026-01-02T09:00:00',
@@ -257,11 +257,18 @@ test('buildSlimActivities 精简运行时字段并保留轨迹与配速', () => 
       source: 'garmin',
     },
     { id: 'garmin-2', date: '2026-01-03T09:00:00', distanceKm: 0 },
-  ])
+  ]
+  const out = buildSlimActivities(input)
   assert.equal(out.length, 1)
-  assert.equal(out[0].route[0][0], 38.1235)
-  assert.equal(out[0].route[0][1], 112.1235)
+  assert.equal(out[0].route, undefined)
   assert.deepEqual(out[0].splits, [300])
   assert.equal(out[0].hrZones, undefined)
   assert.equal(out[0].note, '状态不错')
+
+  const { routes, thumbs } = buildRouteFiles(input)
+  assert.equal(routes.size, 1)
+  assert.equal(routes.get('garmin-1')[0][0], 38.1235)
+  assert.equal(routes.get('garmin-1')[0][1], 112.1235)
+  assert.equal(thumbs['garmin-1'].length, 2)
+  assert.equal(thumbs['garmin-2'], undefined)
 })

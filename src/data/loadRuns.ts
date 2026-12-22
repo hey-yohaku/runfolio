@@ -16,6 +16,7 @@ interface GarminActivityRecord {
   elevationGainM?: number;
   calories?: number;
   route?: LatLngPoint[];
+  thumb?: LatLngPoint[];
   splits?: (number | { km?: number; paceSec: number; hr?: number; elevM?: number })[];
   note?: string;
 }
@@ -51,6 +52,7 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
     city,
     location,
     gpsPoints: Array.isArray(item.route) ? item.route : [],
+    thumb: Array.isArray(item.thumb) ? item.thumb : undefined,
     paceSplits: Array.isArray(item.splits)
       ? item.splits
           .map((s) => (typeof s === 'number' ? s : s?.paceSec))
@@ -101,8 +103,8 @@ async function fetchRunsDataset(): Promise<RunsDataset> {
 
 /**
  * Loads real Garmin China Personal API synced activities from /data/activities.slim.json
- * (the exact format written by scripts/sync-garmin-api.mjs & scripts/import-garmin.mjs),
- * deduplicated as a single in-flight promise so React StrictMode never double-fetches.
+ * (index only — GPS polylines live in /data/routes/<id>.json and are fetched on demand).
+ * Deduplicated as a single in-flight promise so React StrictMode never double-fetches.
  */
 export function loadRunsDataset(): Promise<RunsDataset> {
   if (!datasetPromise) {
@@ -112,4 +114,31 @@ export function loadRunsDataset(): Promise<RunsDataset> {
     });
   }
   return datasetPromise;
+}
+
+const routePromises = new Map<string, Promise<LatLngPoint[]>>();
+
+/** Lazily loads the full GPS polyline for one activity (cached, never rejects). */
+export function loadRunRoute(id: string): Promise<LatLngPoint[]> {
+  const cached = routePromises.get(id);
+  if (cached) return cached;
+  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json`)
+    .then((res) => (res.ok ? res.json() : []))
+    .then((raw) => (Array.isArray(raw) ? (raw as LatLngPoint[]) : []))
+    .catch(() => [] as LatLngPoint[]);
+  routePromises.set(id, pending);
+  return pending;
+}
+
+let thumbsPromise: Promise<Record<string, LatLngPoint[]>> | null = null;
+
+/** Lazily loads downsampled thumbnail polylines for every activity (cached, never rejects). */
+export function loadRunThumbs(): Promise<Record<string, LatLngPoint[]>> {
+  if (!thumbsPromise) {
+    thumbsPromise = fetch('/data/thumbs.json')
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((raw) => (raw && typeof raw === 'object' ? (raw as Record<string, LatLngPoint[]>) : {}))
+      .catch(() => ({} as Record<string, LatLngPoint[]>));
+  }
+  return thumbsPromise;
 }

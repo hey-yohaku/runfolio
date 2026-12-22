@@ -11,3 +11,5 @@ data/raw/*
 *.log
 *.tsbuildinfo
 public/data/activities.slim.json
+public/data/routes/
+public/data/thumbs.json

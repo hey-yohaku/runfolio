@@ -31,6 +31,14 @@ npm run cf:dev       # Cloudflare Workers 本地预览 (cf dev)
 npm test             # 运行 Garmin 解析与算法单元测试
 ```
 
+### 运行时数据拆分
+
+`npm run data:slim` 会把 `data/activities.json` 拆成三份构建产物（已在 `.gitignore` 中忽略）：
+
+- `public/data/activities.slim.json` —— 活动索引（不含轨迹，约 150 KB）
+- `public/data/thumbs.json` —— 列表缩略轨迹（每条抽稀到 ≤10 点，浏览器空闲时预取）
+- `public/data/routes/<id>.json` —— 单条活动的完整 GPS 轨迹（仅当前展示的活动按需加载）
+
 ### 同步 Garmin 中国区跑步数据
 
 ```bash

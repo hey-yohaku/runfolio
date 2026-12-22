@@ -151,7 +151,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   const routeSvgById = useMemo(() => {
     const map = new Map<string, string>();
     for (const run of shown) {
-      map.set(run.id, projectGpsToSvgPath(run.gpsPoints, 46, 32, 5).d);
+      map.set(run.id, projectGpsToSvgPath(run.thumb ?? run.gpsPoints, 46, 32, 5).d);
     }
     return map;
   }, [shown]);

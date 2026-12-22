@@ -39,8 +39,10 @@ export interface RunActivity {
   city?: string;
   /** City / district / corridor name */
   location: string;
-  /** Street-level real GPS polyline [lat, lng][] */
+  /** Street-level real GPS polyline [lat, lng][] (loaded on demand for the displayed run) */
   gpsPoints: LatLngPoint[];
+  /** Downsampled polyline (≤10 pts) for tiny list thumbnails */
+  thumb?: LatLngPoint[];
   /** Simplified elevation profile samples (meters) */
   elevationProfile?: number[];
   /** Per-kilometer pace splits (seconds/km) */

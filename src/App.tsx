@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { RunActivity, RunsDataset, ThemeMode } from './types/run';
-import { loadRunsDataset } from './data/loadRuns';
+import type { LatLngPoint, RunActivity, RunsDataset, ThemeMode } from './types/run';
+import { loadRunRoute, loadRunThumbs, loadRunsDataset } from './data/loadRuns';
 import {
   computeMarathonPb,
   computeSeasonStats,
@@ -18,11 +18,26 @@ const EMPTY_DATASET: RunsDataset = {
   runs: [],
 };
 
+const THEME_KEY = 'runfolio-theme';
+
+function getSystemTheme(): ThemeMode {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   const attr = document.documentElement.getAttribute('data-theme');
   if (attr === 'light' || attr === 'dark') return attr;
-  return 'light';
+  return getSystemTheme();
+}
+
+function getSavedTheme(): string | null {
+  try {
+    return window.localStorage.getItem(THEME_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function App() {
@@ -31,7 +46,9 @@ export function App() {
   const [loadError, setLoadError] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
-  const [focusedRun, setFocusedRun] = useState<RunActivity | null>(null);
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
+  const [routesById, setRoutesById] = useState<Record<string, LatLngPoint[]>>({});
+  const [thumbsById, setThumbsById] = useState<Record<string, LatLngPoint[]>>({});
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -39,12 +56,21 @@ export function App() {
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#090a0c' : '#f5f5f4');
     }
-    try {
-      window.localStorage.setItem('runfolio-theme', theme);
-    } catch {
-      // Ignore storage errors
-    }
   }, [theme]);
+
+  // Follow OS color scheme while the visitor has never picked a theme explicitly.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      const saved = getSavedTheme();
+      if (saved !== 'light' && saved !== 'dark') {
+        setTheme(e.matches ? 'dark' : 'light');
+      }
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -69,29 +95,106 @@ export function App() {
     };
   }, []);
 
+  // Merge lazily-fetched polylines (full route for the displayed run, thumbs for the archive list).
+  const runsWithRoutes = useMemo(() => {
+    if (Object.keys(routesById).length === 0 && Object.keys(thumbsById).length === 0) {
+      return dataset.runs;
+    }
+    return dataset.runs.map((run) => {
+      const route = routesById[run.id];
+      const thumb = thumbsById[run.id];
+      if (!route && !thumb) return run;
+      return {
+        ...run,
+        ...(route ? { gpsPoints: route } : null),
+        ...(thumb ? { thumb } : null),
+      };
+    });
+  }, [dataset.runs, routesById, thumbsById]);
+
+  // Full GPS polylines are fetched per run: latest (hero map) + marathon PB (ticket) + focused run.
+  useEffect(() => {
+    if (isLoading) return;
+    const ids = new Set<string>();
+    const latestId = runsWithRoutes[0]?.id;
+    if (latestId) ids.add(latestId);
+    const pbId = computeMarathonPb(dataset.runs, dataset.marathonPb)?.runId;
+    if (pbId) ids.add(pbId);
+    if (focusedRunId) ids.add(focusedRunId);
+    const missing = [...ids].filter((id) => !routesById[id]);
+    if (missing.length === 0) return;
+
+    let active = true;
+    Promise.all(missing.map(async (id) => [id, await loadRunRoute(id)] as const)).then((entries) => {
+      if (!active) return;
+      setRoutesById((prev) => {
+        const next = { ...prev };
+        for (const [id, route] of entries) {
+          if (route.length > 1) next[id] = route;
+        }
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [isLoading, dataset.runs, dataset.marathonPb, focusedRunId, routesById, runsWithRoutes]);
+
+  // Thumbnail polylines (~88KB) are prefetched when the browser goes idle so first paint stays light.
+  useEffect(() => {
+    if (isLoading) return;
+    let cancelled = false;
+    const run = () => {
+      loadRunThumbs().then((thumbs) => {
+        if (!cancelled) setThumbsById(thumbs);
+      });
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(run, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timeoutId = window.setTimeout(run, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [isLoading]);
+
   const availableYears = useMemo(
-    () => extractAvailableYears(dataset.runs),
-    [dataset.runs]
+    () => extractAvailableYears(runsWithRoutes),
+    [runsWithRoutes]
   );
 
-  const allStats = useMemo(() => computeSeasonStats(dataset.runs), [dataset.runs]);
+  const allStats = useMemo(() => computeSeasonStats(runsWithRoutes), [runsWithRoutes]);
 
   const filteredRuns = useMemo(() => {
-    if (selectedYear === 'ALL') return dataset.runs;
-    return dataset.runs.filter((r) => r.date.startsWith(selectedYear));
-  }, [dataset.runs, selectedYear]);
+    if (selectedYear === 'ALL') return runsWithRoutes;
+    return runsWithRoutes.filter((r) => r.date.startsWith(selectedYear));
+  }, [runsWithRoutes, selectedYear]);
 
   const currentYear = String(new Date().getFullYear());
   const chartYear =
     availableYears[0] && availableYears[0] > currentYear ? availableYears[0] : currentYear;
   const chartYearStats = useMemo(() => {
-    const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
+    const yearRuns = runsWithRoutes.filter((r) => r.date.startsWith(chartYear));
     return computeSeasonStats(yearRuns);
-  }, [dataset.runs, chartYear]);
+  }, [runsWithRoutes, chartYear]);
 
   const marathonPb = useMemo(
-    () => computeMarathonPb(dataset.runs, dataset.marathonPb),
-    [dataset.runs, dataset.marathonPb]
+    () => computeMarathonPb(runsWithRoutes, dataset.marathonPb),
+    [runsWithRoutes, dataset.marathonPb]
+  );
+
+  const focusedRun = useMemo(
+    () => (focusedRunId ? runsWithRoutes.find((r) => r.id === focusedRunId) ?? null : null),
+    [focusedRunId, runsWithRoutes]
   );
 
   const handleYearChange = useCallback(
@@ -103,11 +206,19 @@ export function App() {
   );
 
   const handleToggleTheme = useCallback(() => {
-    setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+    setTheme((t) => {
+      const next: ThemeMode = t === 'light' ? 'dark' : 'light';
+      try {
+        window.localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
   }, []);
 
   const handleSelectRecentRun = useCallback((run: RunActivity) => {
-    setFocusedRun(run);
+    setFocusedRunId(run.id);
   }, []);
 
   return (
@@ -118,7 +229,7 @@ export function App() {
           monthlyBuckets={chartYearStats.months}
           defaultMonthIndex={new Date().getMonth()}
           athlete={dataset.athlete}
-          runs={dataset.runs}
+          runs={runsWithRoutes}
           stats={allStats}
           marathonPb={marathonPb}
           focusedRun={focusedRun}
