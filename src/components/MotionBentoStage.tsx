@@ -299,7 +299,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     const pbRouteProjection = useMemo(() => {
       const pts = marathonPb?.gpsPoints ?? [];
       if (pts.length < 2) return null;
-      return projectGpsToSvgPath(pts, 188, 54, 4, { autoLandscape: true, alignLeft: true });
+      return projectGpsToSvgPath(pts, 120, 58, 3, { alignLeft: true });
     }, [marathonPb]);
 
     const handleExportTicketPng = async () => {
@@ -344,10 +344,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         920
       );
 
-      // Draw real Full Marathon PB GPS course silhouette in center poster frame
+      // Draw real Full Marathon PB GPS course silhouette (strictly North-Up) in center poster frame
       const posterPts = marathonPb?.gpsPoints ?? [];
       if (posterPts.length >= 2) {
-        const proj = projectGpsToSvgPath(posterPts, 912, 620, 44, { autoLandscape: true });
+        const proj = projectGpsToSvgPath(posterPts, 912, 620, 44);
         const originX = 84;
         const originY = 580;
 
@@ -1159,9 +1159,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                 <div className="flex-1 min-w-0">
                   {pbRouteProjection ? (
                     <svg
-                      viewBox="0 0 188 54"
-                      className="w-full max-w-[196px] h-[54px] overflow-visible block"
-                      aria-label={`全马 PB 真实 GPS 轨迹（${pbCityLabel || '全马'} ${pbTimeSpaced}）`}
+                      viewBox="0 0 120 58"
+                      className="w-[120px] h-[58px] overflow-visible block"
+                      aria-label={`全马 PB 真实 GPS 轨迹（正北朝上，${pbCityLabel || '全马'} ${pbTimeSpaced}）`}
                     >
                       {/* Soft luminous under-stroke so route pops crisply over contours */}
                       <path
