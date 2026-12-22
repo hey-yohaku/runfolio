@@ -53,6 +53,7 @@ export function CircuitLogSection({
 
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const yearOptions = useMemo(
     () => (years.length > 1 ? ['ALL', ...years] : [...years]),
@@ -74,6 +75,19 @@ export function CircuitLogSection({
       if (e.key === 'Escape') {
         setDropdownOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const activeIdx = optionRefs.current.findIndex((el) => el === document.activeElement);
+        const count = yearOptions.length;
+        if (count === 0) return;
+        let nextIdx = activeIdx;
+        if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = count - 1;
+        else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % count;
+        else if (e.key === 'ArrowUp') nextIdx = activeIdx < 0 ? count - 1 : (activeIdx - 1 + count) % count;
+        optionRefs.current[nextIdx]?.focus();
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -82,7 +96,7 @@ export function CircuitLogSection({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [dropdownOpen]);
+  }, [dropdownOpen, yearOptions.length]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -181,7 +195,7 @@ export function CircuitLogSection({
               aria-expanded={dropdownOpen}
               aria-label="按年份筛选活动"
               onClick={() => setDropdownOpen((open) => !open)}
-              className="w-full min-h-[32px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-colors hover:bg-[var(--surface-hover)]"
+              className="w-full min-h-[32px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 backgroundColor: 'var(--surface-subtle)',
                 borderColor: dropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
@@ -192,7 +206,7 @@ export function CircuitLogSection({
                 {selectedYear === 'ALL' ? '全部' : selectedYear}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] ${
                   dropdownOpen ? 'rotate-180' : ''
                 }`}
                 style={{ color: 'var(--ink-secondary)' }}
@@ -203,18 +217,21 @@ export function CircuitLogSection({
               <div
                 role="listbox"
                 aria-label="选择年份"
-                className="absolute left-0 top-[calc(100%+3px)] w-full z-30 p-0.5 rounded-[4px] border flex flex-col"
+                className="popover-menu absolute left-0 top-[calc(100%+3px)] w-full z-30 p-0.5 rounded-[4px] border flex flex-col"
                 style={{
                   backgroundColor: 'var(--surface)',
                   borderColor: 'var(--line-strong)',
                   boxShadow: 'var(--plate-shadow)',
                 }}
               >
-                {yearOptions.map((yr) => {
+                {yearOptions.map((yr, idx) => {
                   const active = selectedYear === yr;
                   return (
                     <button
                       key={yr}
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
                       type="button"
                       role="option"
                       aria-selected={active}
@@ -223,7 +240,7 @@ export function CircuitLogSection({
                         setDropdownOpen(false);
                         triggerRef.current?.focus();
                       }}
-                      className={`w-full min-h-[28px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-colors ${
+                      className={`w-full min-h-[28px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 ${
                         active ? '' : 'hover:bg-[var(--surface-hover)]'
                       }`}
                       style={{
@@ -461,7 +478,7 @@ export function CircuitLogSection({
             <button
               type="button"
               onClick={() => setVisibleCount((n) => n + 15)}
-              className="min-h-[42px] px-5 rounded-[4px] border text-xs font-cjk font-semibold cursor-pointer transition-colors hover:bg-[var(--surface-hover)]"
+              className="min-h-[42px] px-5 rounded-[4px] border text-xs font-cjk font-semibold cursor-pointer transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 borderColor: 'var(--line-strong)',
                 color: 'var(--ink)',

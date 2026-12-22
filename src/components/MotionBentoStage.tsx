@@ -29,13 +29,15 @@ import {
 } from '../utils/format';
 import {
   StagePhysicsEngine,
-  type BodySnapshot,
   type PhysicsFrame,
   type PlateRect,
 } from '../physics/stagePhysics';
 import { MotionMark } from './MotionMark';
 import { RealStreetMap } from './RealStreetMap';
-import { PhysicsDebugOverlay } from './PhysicsDebugOverlay';
+import {
+  PhysicsDebugOverlay,
+  type PhysicsDebugOverlayHandle,
+} from './PhysicsDebugOverlay';
 import { generateTopoContours } from '../utils/topoContours';
 
 const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
@@ -112,9 +114,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
   ) {
     const stageRef = useRef<HTMLDivElement | null>(null);
     const plateRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    const debugOverlayRef = useRef<PhysicsDebugOverlayHandle | null>(null);
     const engineRef = useRef<StagePhysicsEngine | null>(null);
 
-    const [frame, setFrame] = useState<PhysicsFrame | null>(null);
+    const [isAnimating, setIsAnimating] = useState(false);
     const [stageSize, setStageSize] = useState({ width: 1060, height: 740 });
     const [isCompactViewport, setIsCompactViewport] = useState(
       () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
@@ -160,20 +163,55 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       };
     }, []);
 
+    const clearPlateTransforms = useCallback(() => {
+      for (const meta of PLATE_META) {
+        const el = plateRefs.current[meta.id];
+        if (!el) continue;
+        el.style.transform = '';
+        el.style.opacity = '';
+        el.style.willChange = '';
+        el.style.pointerEvents = '';
+      }
+    }, []);
+
+    const applyPhysicsFrame = useCallback(
+      (nextFrame: PhysicsFrame) => {
+        debugOverlayRef.current?.drawFrame(nextFrame);
+        if (nextFrame.phase === 'rest') {
+          clearPlateTransforms();
+          return;
+        }
+        for (const b of nextFrame.bodies) {
+          const el = plateRefs.current[b.id];
+          if (!el) continue;
+          const dx = b.x - b.restX;
+          const dy = b.y - b.restY;
+          el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad)`;
+          el.style.opacity = b.state === 'out' ? '0' : '1';
+          el.style.willChange = 'transform, opacity';
+          el.style.pointerEvents = b.id === 'logo' || b.id === 'nav' ? '' : 'none';
+        }
+      },
+      [clearPlateTransforms]
+    );
+
     useEffect(() => {
       const engine = new StagePhysicsEngine({
-        onFrame: (nextFrame) => setFrame(nextFrame),
+        onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
         onComplete: () => {
+          clearPlateTransforms();
+          debugOverlayRef.current?.drawFrame(null);
+          setIsAnimating(false);
           onRunningChange(false);
-          setFrame((prev) => (prev ? { ...prev, phase: 'rest' } : null));
         },
       });
       engineRef.current = engine;
       return () => {
         engine.stop();
+        clearPlateTransforms();
         engineRef.current = null;
       };
-    }, [onRunningChange]);
+    }, [applyPhysicsFrame, clearPlateTransforms, onRunningChange]);
 
     const measurePlates = useCallback((): PlateRect[] => {
       const stageEl = stageRef.current;
@@ -211,6 +249,11 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           onEmptySwap?.();
           return;
         }
+        // Interruptible: cleanly clear any mid-flight transform before measuring rest slots
+        if (engine.isRunning()) {
+          engine.stop();
+          clearPlateTransforms();
+        }
         const stageRect = stageEl.getBoundingClientRect();
         setStageSize({ width: stageRect.width, height: stageRect.height });
         const plates = measurePlates();
@@ -218,32 +261,14 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           onEmptySwap?.();
           return;
         }
+        setIsAnimating(true);
         onRunningChange(true);
         engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
       },
-      [measurePlates, onRunningChange]
+      [clearPlateTransforms, measurePlates, onRunningChange]
     );
 
     useImperativeHandle(ref, () => ({ triggerBurstDropFlyin }), [triggerBurstDropFlyin]);
-
-    const bodyById = new Map<string, BodySnapshot>();
-    const isAnimating = Boolean(frame && frame.phase !== 'rest');
-    if (frame && isAnimating) {
-      for (const b of frame.bodies) bodyById.set(b.id, b);
-    }
-
-    const getPlateTransform = (id: string): React.CSSProperties => {
-      const b = bodyById.get(id);
-      if (!b || !isAnimating) return {};
-      const dx = b.x - b.restX;
-      const dy = b.y - b.restY;
-      return {
-        transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad)`,
-        opacity: b.state === 'out' ? 0 : 1,
-        willChange: 'transform, opacity',
-        pointerEvents: 'none',
-      };
-    };
 
     const displayRun = focusedRun ?? stats.latestRun;
 
@@ -261,11 +286,18 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       (!focusedRun || focusedRun.id === stats.latestRun?.id);
 
     const handleResetHome = useCallback(() => {
+      if (engineRef.current?.isRunning()) {
+        engineRef.current.stop();
+        clearPlateTransforms();
+        debugOverlayRef.current?.drawFrame(null);
+        setIsAnimating(false);
+        onRunningChange(false);
+      }
       onResetFocus();
       if (typeof window !== 'undefined' && window.scrollY > 40) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-    }, [onResetFocus]);
+    }, [clearPlateTransforms, onResetFocus, onRunningChange]);
 
     const handlePickRandomRun = useCallback(() => {
       const gpsRuns = runs.filter(
@@ -452,11 +484,11 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     return (
       <section
         id="motion-stage"
-        className="relative w-full min-[1100px]:min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-4 sm:px-6 pt-20 pb-8 min-[1100px]:py-12"
+        className="relative w-full min-[1100px]:min-h-[calc(100svh-24px)] flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(5rem+env(safe-area-inset-top,0px))] pb-8 min-[1100px]:py-12"
       >
         {/* Fixed Top Header: transparent at top, frosted glass when scrolling */}
         <header
-          className="fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-6 flex items-center transition-all duration-200"
+          className="fixed top-0 inset-x-0 z-40 h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 sm:px-6 flex items-center transition-[background-color,border-color,backdrop-filter] duration-200 ease-[var(--ease-out)]"
           style={{
             backgroundColor: scrolled
               ? theme === 'light'
@@ -472,7 +504,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             <a
               href="#motion-stage"
               aria-label="GAVIN.RUN 回到顶部"
-              className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity"
+              className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity duration-150"
             >
               <MotionMark className="w-6 h-5" color="var(--iris)" animated={false} />
             </a>
@@ -482,7 +514,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               onClick={onToggleTheme}
               aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
               title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-              className="w-10 h-10 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)] active:scale-95"
+              className="w-10 h-10 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 backgroundColor: 'var(--surface)',
                 borderColor: 'var(--line)',
@@ -505,10 +537,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           ref={stageRef}
           className="relative w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] max-[1099px]:grid max-[1099px]:grid-cols-2 max-[1099px]:gap-3 sm:max-[1099px]:gap-3.5 min-[1100px]:w-[1060px] min-[1100px]:h-[740px] min-[1100px]:block overflow-visible"
         >
-          {/* Optional Live 120Hz Box2D Wireframe & Kinetic Energy Layer */}
+          {/* Optional Live 120Hz Box2D Wireframe & Kinetic Energy Layer (zero-rerender imperative canvas) */}
           {debugWireframe && (
             <PhysicsDebugOverlay
-              frame={frame}
+              ref={debugOverlayRef}
               width={stageSize.width}
               height={stageSize.height}
             />
@@ -525,7 +557,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('nav'),
             }}
             className="order-8 col-span-2 sm:order-8 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[108px] min-[1100px]:top-[188px] min-[1100px]:w-[184px] min-[1100px]:h-[64px] rounded-[4px] border p-2 flex items-center justify-between gap-2"
           >
@@ -535,7 +566,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               aria-pressed={isHomeActive}
               aria-label="回到默认视图并展示最新一次跑步"
               title="回到最新一次跑步"
-              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,background-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
                 isHomeActive ? 'hover:opacity-95' : 'hover:bg-[var(--surface-hover)]'
               }`}
               style={{
@@ -552,7 +583,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               aria-pressed={!debugWireframe && isRandomRunActive}
               aria-label="从历史跑步中随机漫游一条 GPS 轨迹"
               title="随机漫游一条历史跑步轨迹"
-              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,background-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
                 !debugWireframe && isRandomRunActive
                   ? 'hover:opacity-95'
                   : 'hover:bg-[var(--surface-hover)]'
@@ -574,7 +605,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               aria-pressed={debugWireframe}
               aria-label="切换物理线框调试视图"
               title="物理线框调试层 (Built on Real Physics)"
-              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,background-color,color,opacity] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
                 debugWireframe ? 'hover:opacity-95' : 'hover:bg-[var(--surface-hover)]'
               }`}
               style={{
@@ -597,7 +628,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('promo'),
             }}
             className="order-7 col-span-2 sm:order-2 sm:col-span-1 max-[639px]:min-h-[126px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[16px] min-[1100px]:top-[266px] min-[1100px]:w-[276px] min-[1100px]:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
           >
@@ -651,7 +681,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('hill'),
             }}
             className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[154px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
           >
@@ -707,7 +736,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('hero'),
             }}
             className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-[639px]:aspect-[4/4.35] sm:max-[1099px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
           >
@@ -719,6 +747,8 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               <img
                 src="/images/hero-runner.jpg?v=2"
                 alt="黑白动感奔跑主视觉"
+                fetchPriority="high"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] hero-photo-film select-none"
               />
 
@@ -792,16 +822,14 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: '#525bce',
               color: '#ffffff',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('logo'),
             }}
             className="order-6 col-span-1 sm:order-7 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[164px] min-[1100px]:w-[170px] min-[1100px]:h-[114px] rounded-[4px] overflow-hidden"
           >
             <button
               type="button"
-              disabled={isAnimating}
               onClick={() => triggerBurstDropFlyin()}
               aria-label="点击触发 120Hz 物理踢飞重演"
-              className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-95 disabled:opacity-70"
+              className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-[transform,opacity] duration-150 ease-[var(--ease-out)] hover:opacity-95 active:scale-[0.97]"
             >
               <MotionMark className="w-12 h-9" color="#ffffff" animated={!isAnimating} />
               <span className="font-din text-[11px] font-semibold tracking-wider uppercase text-white/95">
@@ -822,7 +850,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('dates'),
             }}
             className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[96px] rounded-[4px] border px-3.5 py-2.5 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
           >
@@ -856,9 +883,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               {monthlyBuckets.map((bucket) => {
                 const isActive = bucket.monthIndex === activeMonthBarIdx;
                 const hasRuns = bucket.distanceKm > 0;
-                const heightPct = hasRuns
-                  ? Math.max(14, Math.round((bucket.distanceKm / maxMonthlyKm) * 100))
-                  : 8;
+                const scaleY = hasRuns
+                  ? Math.max(0.14, Number((bucket.distanceKm / maxMonthlyKm).toFixed(3)))
+                  : 0.08;
                 const showTick =
                   bucket.monthIndex === 0 ||
                   bucket.monthIndex === 3 ||
@@ -879,9 +906,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   >
                     <div className="w-full flex-1 flex items-end justify-center">
                       <span
-                        className="w-full max-[639px]:max-w-[16px] sm:max-[1099px]:max-w-[28px] min-[1100px]:max-w-[12px] rounded-t-[2px] transition-all duration-150"
+                        className="w-full h-full max-[639px]:max-w-[16px] sm:max-[1099px]:max-w-[28px] min-[1100px]:max-w-[12px] origin-bottom rounded-t-[2px] transition-[transform,background-color] duration-200 ease-[var(--ease-out)]"
                         style={{
-                          height: `${heightPct}%`,
+                          transform: `scaleY(${scaleY})`,
                           backgroundColor: isActive
                             ? 'var(--iris-bright)'
                             : hasRuns
@@ -923,7 +950,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                 theme === 'light'
                   ? 'drop-shadow(0 1px 2px rgba(17, 18, 20, 0.06))'
                   : 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
-              ...getPlateTransform('run'),
             }}
             className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
@@ -1055,7 +1081,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                         aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
                         title={`${run.date} · ${run.title}`}
                         onClick={() => onSelectRecentRun(run)}
-                        className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
                           active ? '' : 'hover:bg-[var(--surface-subtle)]'
                         }`}
                         style={{
@@ -1079,7 +1105,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                     }
                     aria-label="下滑查看全部跑步记录"
                     title="查看全部跑步记录"
-                    className="w-9 h-12 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer hover:bg-[var(--surface-subtle)] shrink-0"
+                    className="w-9 h-12 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-subtle)] active:scale-[0.96] shrink-0"
                     style={{ color: 'var(--ink-muted)' }}
                   >
                     ···
@@ -1139,7 +1165,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               backgroundColor: '#525bce',
               color: '#ffffff',
               boxShadow: 'var(--plate-shadow)',
-              ...getPlateTransform('ticket'),
             }}
             className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[142px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between group"
           >

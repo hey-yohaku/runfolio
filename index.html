@@ -3,12 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#eaeae8" />
     <title>GAVIN.RUN · 城市跑步档案与物理动态志</title>
     <meta
       name="description"
       content="GAVIN.RUN — 基于 Planck.js 刚体物理动效、真实城市街道 GPS 轨迹与 Garmin Personal API 的个人跑步展示网页。"
     />
+    <link
+      rel="preload"
+      href="/fonts/dinish/DINish-Bold.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/dinish/DINish-SemiBold.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/oppo-sans/oppo-subset-400.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/data/activities.json" as="fetch" crossorigin="anonymous" />
     <script>
       (function () {
         try {

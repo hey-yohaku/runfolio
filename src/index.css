@@ -94,6 +94,9 @@
   --map-bg: #f4f4f3;
   --scrim: rgba(17, 18, 20, 0.56);
   --plate-shadow: 0 1px 2px rgba(17, 18, 20, 0.04);
+  /* Motion tokens (Emil Kowalski / aiforui.dev strong curves) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 [data-theme="dark"] {
@@ -129,11 +132,14 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     background-color: var(--bg);
     color: var(--ink);
     overflow-x: hidden;
@@ -145,9 +151,16 @@
   }
 
   button,
-  a {
-    -webkit-tap-highlight-color: transparent;
+  a,
+  [role="button"] {
     touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   button:focus-visible,
@@ -250,26 +263,19 @@
   color: var(--iris) !important;
 }
 
-/* Square periwinkle runner pin (honoring the Dribbble dotted-route square pin) */
-@keyframes pin-pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(82, 91, 206, 0.55);
-  }
-  75% {
-    box-shadow: 0 0 0 11px rgba(82, 91, 206, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(82, 91, 206, 0);
-  }
+/* Origin-aware, interruptible popover dropdown entrance (aiforui.dev / @starting-style) */
+.popover-menu {
+  transform-origin: top center;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition: transform 160ms var(--ease-out), opacity 140ms var(--ease-out);
 }
 
-.iris-runner-square {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: #525bce;
-  border: 2.5px solid #ffffff;
-  animation: pin-pulse 1.5s infinite;
+@starting-style {
+  .popover-menu {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 
 /* Monochrome editorial film grade so any user-supplied photo matches the gallery plate */
@@ -412,9 +418,18 @@
 
 @media (prefers-reduced-motion: reduce) {
   .motion-wave-odd,
-  .motion-wave-even,
-  .iris-runner-square {
+  .motion-wave-even {
     animation: none !important;
+  }
+  .popover-menu {
+    transition: opacity 140ms ease;
+    transform: none;
+  }
+  @starting-style {
+    .popover-menu {
+      opacity: 0;
+      transform: none;
+    }
   }
   html {
     scroll-behavior: auto;
