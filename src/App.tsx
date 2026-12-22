@@ -40,7 +40,7 @@ export function App() {
       meta.setAttribute('content', theme === 'dark' ? '#090a0c' : '#f5f5f4');
     }
     try {
-      window.localStorage.setItem('gavin-run-theme', theme);
+      window.localStorage.setItem('runfolio-theme', theme);
     } catch {
       // Ignore storage errors
     }

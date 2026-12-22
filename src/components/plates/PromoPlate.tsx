@@ -48,7 +48,7 @@ export function PromoPlate({ plateRef, isAnimating }: PromoPlateProps) {
 
             <div className="relative z-10 max-w-[185px]">
               <div className="font-din text-xs font-bold leading-snug tracking-wide uppercase">
-                GAVIN.RUN
+                RUNFOLIO
               </div>
               <p className="mt-2 text-xs font-cjk leading-relaxed m-0" style={{ color: 'var(--ink-secondary)' }}>
                 记录城市里的每一次出发。
