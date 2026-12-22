@@ -7,7 +7,6 @@ import {
   useState,
 } from 'react';
 import {
-  Calendar,
   Footprints,
   Heart,
   Moon,
@@ -30,6 +29,10 @@ import {
 import { MotionMark } from './MotionMark';
 import { RealStreetMap } from './RealStreetMap';
 import { IdentityHighlightCard } from './IdentityHighlightCard';
+import {
+  PhysicsDebugOverlay,
+  type PhysicsDebugOverlayHandle,
+} from './PhysicsDebugOverlay';
 import { generateTopoContours } from '../utils/topoContours';
 
 const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
@@ -90,9 +93,13 @@ export function MotionBentoStage({
 }: MotionBentoStageProps) {
     const stageRef = useRef<HTMLDivElement | null>(null);
     const plateRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    const debugOverlayRef = useRef<PhysicsDebugOverlayHandle | null>(null);
     const engineRef = useRef<StagePhysicsEngine | null>(null);
+    const wireframeVisibleRef = useRef(false);
 
     const [isAnimating, setIsAnimating] = useState(false);
+    const [showWireframe, setShowWireframe] = useState(false);
+    const [stageSize, setStageSize] = useState({ width: 1060, height: 740 });
     const [isCompactViewport, setIsCompactViewport] = useState(
       () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
     );
@@ -143,6 +150,17 @@ export function MotionBentoStage({
 
     const applyPhysicsFrame = useCallback(
       (nextFrame: PhysicsFrame) => {
+        const shouldShowWireframe =
+          nextFrame.phase === 'burst' ||
+          nextFrame.phase === 'drop' ||
+          nextFrame.phase === 'empty';
+        if (shouldShowWireframe !== wireframeVisibleRef.current) {
+          wireframeVisibleRef.current = shouldShowWireframe;
+          setShowWireframe(shouldShowWireframe);
+        }
+        if (shouldShowWireframe) {
+          debugOverlayRef.current?.drawFrame(nextFrame);
+        }
         if (nextFrame.phase === 'rest') {
           clearPlateTransforms();
           return;
@@ -166,6 +184,8 @@ export function MotionBentoStage({
         onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
         onComplete: () => {
           clearPlateTransforms();
+          wireframeVisibleRef.current = false;
+          setShowWireframe(false);
           setIsAnimating(false);
         },
       });
@@ -219,11 +239,14 @@ export function MotionBentoStage({
           clearPlateTransforms();
         }
         const stageRect = stageEl.getBoundingClientRect();
+        setStageSize({ width: stageRect.width, height: stageRect.height });
         const plates = measurePlates();
         if (plates.length === 0) {
           onEmptySwap?.();
           return;
         }
+        wireframeVisibleRef.current = true;
+        setShowWireframe(true);
         setIsAnimating(true);
         engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
       },
@@ -456,6 +479,15 @@ export function MotionBentoStage({
           ref={stageRef}
           className="relative w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] max-[1099px]:grid max-[1099px]:grid-cols-2 max-[1099px]:gap-3 sm:max-[1099px]:gap-3.5 min-[1100px]:w-[1060px] min-[1100px]:h-[740px] min-[1100px]:block overflow-visible"
         >
+          {/* Live 120Hz Box2D Wireframe Layer: shown during burst/drop, cleanly hidden on fly-in restore */}
+          {isAnimating && (
+            <PhysicsDebugOverlay
+              ref={debugOverlayRef}
+              width={stageSize.width}
+              height={stageSize.height}
+              visible={showWireframe}
+            />
+          )}
           {/* -----------------------------------------------------------------
               PLATE 1: INTERACTIVE IDENTITY CARD (Plan A: 244×88px, top-aligned with CLICK · MOTION)
               ----------------------------------------------------------------- */}
@@ -1155,18 +1187,6 @@ export function MotionBentoStage({
             </svg>
           </div>
         </div>
-
-        {/* Quiet Scroll Cue into Full Run Archive Below */}
-        <a
-          href="#run-archive"
-          className="mt-6 inline-flex items-center gap-2 text-xs font-cjk"
-          style={{ color: 'var(--ink-muted)' }}
-        >
-          <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--iris)' }} />
-          <span>
-            查看全部 <span className="font-din font-semibold">{runs.length}</span> 条跑步记录
-          </span>
-        </a>
       </section>
     );
 }
