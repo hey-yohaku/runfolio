@@ -1,0 +1,1051 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ArrowUp,
+  Calendar,
+  Footprints,
+  Grid2x2,
+  Heart,
+  Home,
+  Moon,
+  Mountain,
+  Play,
+  Sun,
+} from 'lucide-react';
+import type { MarathonPb, RunActivity, ThemeMode } from '../types/run';
+import type { SeasonStats, SectorSummary } from '../utils/storyInsights';
+import { formatDistance, formatDurationClock, formatPace } from '../utils/format';
+import {
+  StagePhysicsEngine,
+  type BodySnapshot,
+  type PhysicsFrame,
+  type PlateRect,
+} from '../physics/stagePhysics';
+import { MotionMark } from './MotionMark';
+import { RealStreetMap } from './RealStreetMap';
+import { PhysicsDebugOverlay } from './PhysicsDebugOverlay';
+import { generateTopoContours } from '../utils/topoContours';
+
+const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
+
+export interface MotionStageHandle {
+  triggerBurstDropFlyin: (onEmptySwap?: () => void) => void;
+}
+
+interface MotionBentoStageProps {
+  selectedYear: string;
+  athlete: string;
+  runs: RunActivity[];
+  stats: SeasonStats;
+  marathonPb: MarathonPb | null;
+  activeSectorKey: string | null;
+  focusedRun: RunActivity | null;
+  highlightedRunIds: Set<string>;
+  theme: ThemeMode;
+  debugWireframe: boolean;
+  onToggleTheme: () => void;
+  onToggleDebugWireframe: () => void;
+  onSelectSector: (sector: SectorSummary | null) => void;
+  onSelectRecentRun: (run: RunActivity) => void;
+  onSearchSubmit: (q: string) => void;
+  onRunningChange: (running: boolean) => void;
+}
+
+const PLATE_META: { id: string; label: string }[] = [
+  { id: 'nav', label: 'Nav' },
+  { id: 'promo', label: 'Promo' },
+  { id: 'hill', label: 'Hill' },
+  { id: 'hero', label: 'Hero' },
+  { id: 'logo', label: 'Logo' },
+  { id: 'dates', label: 'Dates' },
+  { id: 'run', label: 'Run' },
+  { id: 'ticket', label: 'Ticket' },
+];
+
+function formatNowClock(d: Date): string {
+  const h = String(d.getHours()).padStart(2, '0');
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const s = String(d.getSeconds()).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStageProps>(
+  function MotionBentoStage(
+    {
+      selectedYear,
+      athlete,
+      runs,
+      stats,
+      marathonPb,
+      activeSectorKey,
+      focusedRun,
+      highlightedRunIds,
+      theme,
+      debugWireframe,
+      onToggleTheme,
+      onToggleDebugWireframe,
+      onSelectSector,
+      onSelectRecentRun,
+      onSearchSubmit,
+      onRunningChange,
+    },
+    ref
+  ) {
+    const stageRef = useRef<HTMLDivElement | null>(null);
+    const plateRefs = useRef<Record<string, HTMLDivElement | null>>({});
+    const engineRef = useRef<StagePhysicsEngine | null>(null);
+
+    const [frame, setFrame] = useState<PhysicsFrame | null>(null);
+    const [stageSize, setStageSize] = useState({ width: 1060, height: 740 });
+    const [quickQuery, setQuickQuery] = useState('');
+    const [ticketSaved, setTicketSaved] = useState(false);
+    const [nowClock, setNowClock] = useState(() => formatNowClock(new Date()));
+    const [scrolled, setScrolled] = useState(false);
+
+    useEffect(() => {
+      const id = window.setInterval(() => {
+        setNowClock(formatNowClock(new Date()));
+      }, 1000);
+      return () => window.clearInterval(id);
+    }, []);
+
+    useEffect(() => {
+      const onScroll = () => setScrolled(window.scrollY > 12);
+      onScroll();
+      window.addEventListener('scroll', onScroll, { passive: true });
+      return () => window.removeEventListener('scroll', onScroll);
+    }, []);
+
+    useLayoutEffect(() => {
+      const el = stageRef.current;
+      if (!el) return;
+      const update = () => {
+        const r = el.getBoundingClientRect();
+        setStageSize({ width: r.width, height: r.height });
+      };
+      update();
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, []);
+
+    useEffect(() => {
+      const engine = new StagePhysicsEngine({
+        onFrame: (nextFrame) => setFrame(nextFrame),
+        onComplete: () => {
+          onRunningChange(false);
+          setFrame((prev) => (prev ? { ...prev, phase: 'rest' } : null));
+        },
+      });
+      engineRef.current = engine;
+      return () => {
+        engine.stop();
+        engineRef.current = null;
+      };
+    }, [onRunningChange]);
+
+    const measurePlates = useCallback((): PlateRect[] => {
+      const stageEl = stageRef.current;
+      if (!stageEl) return [];
+      const stageRect = stageEl.getBoundingClientRect();
+      const out: PlateRect[] = [];
+
+      for (const meta of PLATE_META) {
+        const el = plateRefs.current[meta.id];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        out.push({
+          id: meta.id,
+          label: meta.label,
+          x: r.left - stageRect.left,
+          y: r.top - stageRect.top,
+          width: r.width,
+          height: r.height,
+        });
+      }
+      return out;
+    }, []);
+
+    const triggerBurstDropFlyin = useCallback(
+      (onEmptySwap?: () => void) => {
+        const prefersReduced =
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+        if (prefersReduced) {
+          onEmptySwap?.();
+          return;
+        }
+        const stageEl = stageRef.current;
+        const engine = engineRef.current;
+        if (!stageEl || !engine) {
+          onEmptySwap?.();
+          return;
+        }
+        const stageRect = stageEl.getBoundingClientRect();
+        setStageSize({ width: stageRect.width, height: stageRect.height });
+        const plates = measurePlates();
+        if (plates.length === 0) {
+          onEmptySwap?.();
+          return;
+        }
+        onRunningChange(true);
+        engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
+      },
+      [measurePlates, onRunningChange]
+    );
+
+    useImperativeHandle(ref, () => ({ triggerBurstDropFlyin }), [triggerBurstDropFlyin]);
+
+    const bodyById = new Map<string, BodySnapshot>();
+    const isAnimating = Boolean(frame && frame.phase !== 'rest');
+    if (frame && isAnimating) {
+      for (const b of frame.bodies) bodyById.set(b.id, b);
+    }
+
+    const getPlateTransform = (id: string): React.CSSProperties => {
+      const b = bodyById.get(id);
+      if (!b || !isAnimating) return {};
+      const dx = b.x - b.restX;
+      const dy = b.y - b.restY;
+      return {
+        transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad)`,
+        opacity: b.state === 'out' ? 0 : 1,
+        willChange: 'transform, opacity',
+        pointerEvents: 'none',
+      };
+    };
+
+    const activeSector = stats.sectors.find((s) => s.key === activeSectorKey) ?? null;
+    const displayRun = focusedRun ?? activeSector?.bestRun ?? stats.latestRun;
+
+    // Most recent 5 runs ordered chronologically left-to-right (echoing Dribbble's `25 26 27 [28·] 29 ...`)
+    const recentRuns = useMemo(() => runs.slice(0, 5).reverse(), [runs]);
+
+    const pbTimeSpaced = useMemo(() => {
+      if (!marathonPb) return '-- : -- : --';
+      const total = Math.max(0, Math.round(marathonPb.timeSec));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      return `${String(h).padStart(2, '0')} : ${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
+    }, [marathonPb]);
+
+    const pbDateDot = useMemo(() => {
+      const iso = marathonPb?.date ?? stats.latestRun?.date ?? '2026-11-29';
+      const parts = iso.split('-');
+      if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
+      return iso.replace(/-/g, '.');
+    }, [marathonPb, stats.latestRun]);
+
+    const pbDistanceLabel = marathonPb?.distanceKm
+      ? `${marathonPb.distanceKm.toFixed(3)} KM`
+      : '42.195 KM';
+
+    const handleExportTicketPng = async () => {
+      if (document.fonts?.ready) await document.fonts.ready;
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1920;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.fillStyle = '#525bce';
+      ctx.fillRect(0, 0, 1080, 1920);
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      for (let x = 24; x < 1056; x += 14) {
+        ctx.fillRect(x, 26, 5, 28);
+        ctx.fillRect(x, 1866, 5, 28);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2.5;
+      for (let ring = 0; ring < 9; ring++) {
+        ctx.beginPath();
+        const baseY = 360 + ring * 135;
+        ctx.moveTo(0, baseY);
+        ctx.bezierCurveTo(320, baseY - 90, 740, baseY + 100, 1080, baseY - 40);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '600 28px "DINish", sans-serif';
+      ctx.fillText(`MARATHON PB · ${pbDistanceLabel}`, 84, 150);
+      ctx.fillText(`SIGNED AT ${pbDateDot}`, 84, 196);
+      ctx.font = '700 156px "DINish", sans-serif';
+      ctx.fillText(pbTimeSpaced, 80, 420, 920);
+      ctx.font = '600 36px "DINish", sans-serif';
+      ctx.fillText(
+        `${marathonPb?.raceName ?? 'FULL MARATHON'} · ${formatDistance(stats.totalDistanceKm, 1)} KM (${
+          selectedYear === 'ALL' ? 'ALL TIME' : selectedYear
+        })`,
+        84,
+        494,
+        920
+      );
+      stats.records.forEach((rec, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = 84 + col * 468;
+        const y = 1360 + row * 124;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '500 26px "OPPO Sans 4.0", "PingFang SC", sans-serif';
+        ctx.fillText(rec.label, x, y, 420);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 48px "DINish", sans-serif';
+        ctx.fillText(rec.value, x, y + 58, 420);
+      });
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(100, 1760);
+      ctx.bezierCurveTo(180, 1680, 220, 1790, 310, 1710);
+      ctx.bezierCurveTo(370, 1660, 330, 1780, 435, 1730);
+      ctx.bezierCurveTo(510, 1695, 560, 1755, 690, 1738);
+      ctx.stroke();
+
+      const link = document.createElement('a');
+      link.download = `gavin-run-${selectedYear.toLowerCase()}-ticket.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      setTicketSaved(true);
+      window.setTimeout(() => setTicketSaved(false), 2400);
+    };
+
+    const handleQuickAction = () => {
+      const trimmed = quickQuery.trim();
+      if (trimmed) {
+        onSearchSubmit(trimmed);
+      }
+      document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' });
+    };
+
+    return (
+      <section
+        id="motion-stage"
+        className="relative w-full min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-3 sm:px-6 pt-16 pb-10 sm:py-12"
+      >
+        {/* Fixed Top Header: transparent at top, frosted glass when scrolling */}
+        <header
+          className="fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-6 flex items-center justify-between transition-all duration-200"
+          style={{
+            backgroundColor: scrolled
+              ? theme === 'light'
+                ? 'rgba(234, 234, 232, 0.72)'
+                : 'rgba(14, 15, 19, 0.72)'
+              : 'transparent',
+            backdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
+            WebkitBackdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
+            borderBottom: scrolled ? '1px solid var(--line)' : '1px solid transparent',
+          }}
+        >
+          <a
+            href="#motion-stage"
+            aria-label="GAVIN.RUN 回到顶部"
+            className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity"
+          >
+            <MotionMark className="w-6 h-5" color="var(--iris)" animated={false} />
+          </a>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+            title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+            className="w-10 h-10 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)]"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--ink)',
+              boxShadow: 'var(--plate-shadow)',
+            }}
+          >
+            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+        </header>
+
+        {/* =====================================================================
+            THE EXACT 8-PLATE SCULPTURAL ASYMMETRIC DRIBBBLE ARTBOARD
+            Desktop (≥1080px): Exact 1060×740 floating collage on open #EAEAE8 canvas
+            Mobile/Tablet (<1080px): Clean responsive stacked flow
+            ===================================================================== */}
+        <div
+          ref={stageRef}
+          className="relative w-full max-w-[1060px] lg:w-[1060px] lg:h-[740px] flex flex-col gap-3.5 lg:block overflow-visible"
+        >
+          {/* Optional Live 120Hz Box2D Wireframe & Kinetic Energy Layer */}
+          {debugWireframe && (
+            <PhysicsDebugOverlay
+              frame={frame}
+              width={stageSize.width}
+              height={stageSize.height}
+            />
+          )}
+
+          {/* -----------------------------------------------------------------
+              PLATE 1: NAV (3 crisp square icon tiles, right-aligned in left col)
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.nav = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('nav'),
+            }}
+            className="lg:absolute lg:left-[108px] lg:top-[188px] lg:w-[184px] lg:h-[64px] rounded-[4px] border p-2 flex items-center justify-between gap-2"
+          >
+            <button
+              type="button"
+              onClick={() => onSelectSector(null)}
+              aria-label="重置视图并查看全部轨迹"
+              title="全部轨迹总览"
+              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-opacity hover:opacity-95"
+              style={{ backgroundColor: 'var(--iris-bright)', color: '#ffffff' }}
+            >
+              <Home className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => triggerBurstDropFlyin()}
+              disabled={isAnimating}
+              aria-label="触发 120Hz 物理碰撞重演"
+              title="点击触发 120Hz 物理重演"
+              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-50"
+              style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
+            >
+              <Play className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleDebugWireframe}
+              aria-pressed={debugWireframe}
+              aria-label="切换物理线框调试视图"
+              title="物理线框调试层 (Built on Real Physics)"
+              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-colors"
+              style={{
+                backgroundColor: debugWireframe ? 'var(--iris-bright)' : 'var(--surface-subtle)',
+                color: debugWireframe ? '#ffffff' : 'var(--ink)',
+              }}
+            >
+              <Grid2x2 className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 2: PROMO / MANIFEST (Left-mid horizontal plate with contours)
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.promo = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('promo'),
+            }}
+            className="lg:absolute lg:left-[16px] lg:top-[266px] lg:w-[276px] lg:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
+          >
+            {/* Unified Marching-Squares topographic contour map emerging across right & bottom-right */}
+            <svg
+              viewBox="0 0 276 152"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              style={{
+                maskImage:
+                  'linear-gradient(106deg, transparent 0%, transparent 22%, rgba(0,0,0,0.45) 48%, black 74%)',
+                WebkitMaskImage:
+                  'linear-gradient(106deg, transparent 0%, transparent 22%, rgba(0,0,0,0.45) 48%, black 74%)',
+              }}
+              aria-hidden="true"
+            >
+              <g fill="none" stroke="var(--iris)" strokeLinecap="round" strokeLinejoin="round">
+                {PROMO_TOPO_CONTOURS.map((c, idx) => (
+                  <path
+                    key={idx}
+                    d={c.d}
+                    strokeWidth={c.isIndex ? 1.1 : 0.72}
+                    strokeOpacity={c.isIndex ? 0.34 : 0.22}
+                  />
+                ))}
+              </g>
+            </svg>
+
+            <div className="relative z-10 max-w-[185px]">
+              <div className="font-din text-xs font-bold leading-snug tracking-wide uppercase">
+                GAVIN.RUN
+              </div>
+              <p className="mt-2 text-xs font-cjk leading-relaxed m-0" style={{ color: 'var(--ink-secondary)' }}>
+                记录城市里的每一次出发。
+              </p>
+            </div>
+
+            <div className="relative z-10 flex items-center">
+              <MotionMark className="w-6 h-5" color="var(--iris)" animated={!isAnimating} />
+            </div>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 3: HILL / ELEVATION SQUARE (Left-bottom, aligned right=292)
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.hill = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('hill'),
+            }}
+            className="lg:absolute lg:left-[112px] lg:top-[432px] lg:w-[180px] lg:h-[154px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
+          >
+            {/* Large Periwinkle Checkered Wave rising behind a dark silhouette ridge */}
+            <div className="absolute right-2 top-3 opacity-85 pointer-events-none">
+              <MotionMark className="w-24 h-20" color="var(--iris)" animated={!isAnimating} />
+            </div>
+
+            <svg
+              viewBox="0 0 180 96"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute bottom-0 left-0 w-full h-24"
+              aria-hidden="true"
+            >
+              <path
+                d="M 0 96 L 0 42 Q 48 16, 98 54 T 180 72 L 180 96 Z"
+                fill="#111214"
+              />
+            </svg>
+
+            <div className="relative z-10">
+              <span
+                className="inline-block px-1.5 py-0.5 rounded-[2px] text-[11px] font-din font-semibold"
+                style={{ backgroundColor: 'var(--surface)', color: 'var(--ink)' }}
+              >
+                CLIMB
+              </span>
+            </div>
+
+            <div
+              className="relative z-10 -mx-4 -mb-4 px-4 py-3 text-white"
+              style={{ backgroundColor: '#111214' }}
+            >
+              <div className="font-din text-xl font-bold leading-none">
+                {stats.totalElevationM.toLocaleString('en-US')} m
+              </div>
+              <div className="text-[11px] font-cjk text-white/95 mt-1">
+                累计爬升 · 连跑 {stats.longestStreakDays} 天
+              </div>
+            </div>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 4: TALL CENTER HERO PLATE (Sticks high above left & right!)
+              Editorial monochrome motion-blur studio photo + hover 12-month
+              rhythm bar + crisp 2-line greeting & total mileage lockup.
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.hero = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('hero'),
+            }}
+            className="lg:absolute lg:left-[308px] lg:top-[14px] lg:w-[284px] lg:h-[380px] min-h-[380px] rounded-[4px] border p-2.5 flex flex-col"
+          >
+            {/* Full-bleed inner poster frame: runner rises cleanly above, Progressive Blur melts directly behind the typography */}
+            <div
+              className="relative flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
+              style={{ backgroundColor: '#f3f3f2' }}
+            >
+              <img
+                src="/images/hero-runner.jpg?v=2"
+                alt="黑白动感奔跑主视觉"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] hero-photo-film select-none"
+              />
+
+              {/* Multi-layer Figma-style Progressive Blur sweeping directly behind the bottom text */}
+              <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
+                <div className="hero-progressive-layer hero-pblur-edge" />
+                <div className="hero-progressive-layer hero-pblur-1" />
+                <div className="hero-progressive-layer hero-pblur-2" />
+                <div className="hero-progressive-layer hero-pblur-3" />
+                <div className="hero-progressive-layer hero-pblur-4" />
+                <div className="hero-progressive-layer hero-pblur-5" />
+                <div className="hero-progressive-layer hero-pblur-6" />
+                {/* Silky luminous bottom mist ensuring crisp contrast for Hi Gavin & total mileage */}
+                <div
+                  className="absolute inset-x-0 bottom-0 h-[44%]"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.52) 52%, rgba(255,255,255,0.94) 100%)',
+                  }}
+                />
+              </div>
+
+              {/* Subtle medium-format studio edge vignette */}
+              <div
+                className="pointer-events-none absolute inset-0 z-10"
+                style={{
+                  boxShadow: 'inset 0 0 32px rgba(17, 18, 20, 0.12)',
+                }}
+              />
+
+              {/* Top Bar: Live Local Clock + Animated Brand Mark */}
+              <div className="relative z-20 px-3 pt-3 flex items-center justify-between">
+                <span
+                  className="font-din text-[11px] font-semibold tracking-[0.02em]"
+                  style={{ color: '#111214' }}
+                >
+                  {nowClock}
+                </span>
+                <MotionMark className="w-5 h-4" color="#111214" animated={!isAnimating} />
+              </div>
+
+              {/* Bottom 2-Line Editorial Lockup floating directly over the Progressive Blur */}
+              <div className="relative z-20 px-3.5 pb-3.5 pt-6">
+                <div
+                  className="text-[13px] font-din font-medium"
+                  style={{ color: '#3e4047' }}
+                >
+                  Hi {athlete},
+                </div>
+                <h1
+                  className="m-0 mt-1 font-din font-bold text-[38px] sm:text-[42px] leading-none tracking-[-0.03em] flex items-baseline gap-1.5"
+                  style={{ color: '#111214' }}
+                >
+                  <span>{formatDistance(stats.totalDistanceKm, 1)}</span>
+                  <span className="text-lg font-semibold" style={{ color: '#111214' }}>
+                    KM
+                  </span>
+                </h1>
+              </div>
+            </div>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 5: SOLID PERIWINKLE LOGO PLATE (Click to fire Planck.js!)
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.logo = el;
+            }}
+            style={{
+              backgroundColor: '#525bce',
+              color: '#ffffff',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('logo'),
+            }}
+            className="lg:absolute lg:left-[608px] lg:top-[164px] lg:w-[170px] lg:h-[114px] rounded-[4px] overflow-hidden"
+          >
+            <button
+              type="button"
+              disabled={isAnimating}
+              onClick={() => triggerBurstDropFlyin()}
+              aria-label="点击触发 120Hz 物理踢飞重演"
+              className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-95 disabled:opacity-70"
+            >
+              <MotionMark className="w-12 h-9" color="#ffffff" animated={!isAnimating} />
+              <span className="font-din text-[11px] font-semibold tracking-wider uppercase text-white/95">
+                {isAnimating ? 'SIMULATING' : 'CLICK · MOTION'}
+              </span>
+            </button>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 6: RECENT 5 RUNS DATE STRIP (`08 11 14 17 [19·] ...`)
+              Clicking any day switches the linked Single-Run Map Card below.
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.dates = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('dates'),
+            }}
+            className="lg:absolute lg:left-[608px] lg:top-[292px] lg:w-[270px] lg:h-[96px] rounded-[4px] border px-3.5 py-3 flex flex-col justify-between"
+          >
+            <div className="flex items-center justify-between gap-1" role="group" aria-label="切换最近 5 次跑步记录">
+              {recentRuns.map((run) => {
+                const active = displayRun?.id === run.id;
+                const dayLabel = run.date.slice(8, 10);
+                return (
+                  <button
+                    key={run.id}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
+                    title={`${run.date} · ${run.title}`}
+                    onClick={() => onSelectRecentRun(run)}
+                    className={`w-10 h-11 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                      active ? '' : 'hover:bg-[var(--surface-subtle)]'
+                    }`}
+                    style={{
+                      backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
+                      color: active ? '#ffffff' : 'var(--ink-secondary)',
+                    }}
+                  >
+                    <span className="font-din text-xs font-semibold">
+                      {dayLabel}
+                    </span>
+                    <span
+                      className="w-1 h-1 rounded-[1px]"
+                      style={{ backgroundColor: active ? '#ffffff' : 'transparent' }}
+                    />
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() =>
+                  document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' })
+                }
+                aria-label="下滑查看全部跑步记录"
+                title="查看全部跑步记录"
+                className="w-8 h-11 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer hover:bg-[var(--surface-subtle)]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                ···
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] px-1">
+              <span
+                className="font-cjk truncate"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                {displayRun ? displayRun.title : '最近跑步'}
+              </span>
+              <span
+                className="font-din shrink-0"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                {displayRun ? displayRun.date.slice(0, 7).replace('-', '.') : ''}
+              </span>
+            </div>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 7: WIDE CANTILEVERED DUAL-PANEL RUN & REAL MAP PLATE
+              Left half: Real Shanghai Street Map + DINish Distance + Telemetry
+              Vertical Periwinkle Dashed Perforated Seam
+              Right half: 4 Corridor Pills + Search / Replay Action Box
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.run = el;
+            }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('run'),
+            }}
+            className="lg:absolute lg:left-[308px] lg:top-[410px] lg:w-[736px] lg:h-[176px] rounded-[4px] border overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+          >
+            {/* Left Half: Latest Single Run Minimalist Street Map + Oversized DINish Metric (1:1 Dribbble replica) */}
+            <div className="lg:col-span-6 relative isolate z-0 min-h-[190px] lg:min-h-0">
+              <div className="absolute inset-0 z-0 overflow-hidden">
+                <RealStreetMap
+                  runs={displayRun ? [displayRun] : []}
+                  focusedRun={displayRun}
+                  highlightedRunIds={highlightedRunIds}
+                  theme={theme}
+                  mapStyle="minimal"
+                  interactive={false}
+                  dragEnabled={false}
+                  showZoomControl={false}
+                  showAttribution={false}
+                  leftPaddingPx={136}
+                  bottomPaddingPx={22}
+                />
+              </div>
+
+              {/* Smooth left gradient scrim so giant metric floats effortlessly over pale architectural streets */}
+              <div
+                className="pointer-events-none absolute inset-y-0 left-0 w-48 z-10"
+                style={{
+                  background:
+                    theme === 'light'
+                      ? 'linear-gradient(90deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.88) 54%, rgba(255,255,255,0) 100%)'
+                      : 'linear-gradient(90deg, rgba(22,24,31,0.98) 0%, rgba(22,24,31,0.88) 54%, rgba(22,24,31,0) 100%)',
+                }}
+              />
+
+              <div className="relative z-20 h-full px-4 py-3.5 flex flex-col justify-between pointer-events-none">
+                {/* Top-left duration clock + muted date (echoing `00:12:48.324`) */}
+                <div className="font-din text-[11px] font-semibold tracking-[0.02em]">
+                  <span style={{ color: 'var(--ink)' }}>
+                    {displayRun ? formatDurationClock(displayRun.durationSec) : '00:00:00'}
+                  </span>
+                  {displayRun && (
+                    <span className="ml-1" style={{ color: 'var(--ink-muted)' }}>
+                      · {displayRun.date.slice(5).replace('-', '.')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Giant crisp single-run distance (echoing `16 mi`) */}
+                <div className="my-auto pt-1 flex items-baseline gap-1">
+                  <span
+                    className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
+                    style={{ color: 'var(--ink)' }}
+                  >
+                    {displayRun ? formatDistance(displayRun.distanceKm, 1) : formatDistance(stats.totalDistanceKm, 1)}
+                  </span>
+                  <span
+                    className="font-din text-xs font-semibold"
+                    style={{ color: 'var(--ink-secondary)' }}
+                  >
+                    km
+                  </span>
+                </div>
+
+                {/* Bottom telemetry strip (echoing `♥ 155  👟 9:15 /mi  🔥 125 CAL`) */}
+                <div
+                  className="flex items-center gap-3.5 font-din text-[11px] font-semibold"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  {displayRun?.avgHr && (
+                    <span className="inline-flex items-center gap-1">
+                      <Heart className="w-3 h-3 fill-current" />
+                      <span>{displayRun.avgHr}</span>
+                    </span>
+                  )}
+                  {displayRun && (
+                    <span className="inline-flex items-center gap-1">
+                      <Footprints className="w-3 h-3" />
+                      <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
+                    </span>
+                  )}
+                  {displayRun?.elevationGainM !== undefined && (
+                    <span className="inline-flex items-center gap-1">
+                      <Mountain className="w-3 h-3" />
+                      <span>+{displayRun.elevationGainM}m</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Half: Perforated Vertical Periwinkle Seam + Corridor Chips + Search/Replay Lockup */}
+            <div
+              className="lg:col-span-6 p-3.5 sm:p-4 border-t lg:border-t-0 lg:border-l border-dashed flex flex-col justify-between gap-2.5"
+              style={{ borderColor: 'var(--iris)' }}
+            >
+              {/* 4 Stacked Corridor / City Filter Tags (echoing the 4 prompt chips in Dribbble!) */}
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="常跑城市快速切换">
+                {stats.sectors.map((sec) => {
+                  const active = activeSectorKey === sec.key;
+                  return (
+                    <button
+                      key={sec.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSelectSector(active ? null : sec)}
+                      className="px-2.5 py-1.5 rounded-[3px] border text-xs font-cjk transition-colors cursor-pointer whitespace-nowrap"
+                      style={{
+                        backgroundColor: active ? 'var(--iris-bright)' : 'var(--surface)',
+                        borderColor: active ? 'var(--iris-bright)' : 'var(--line-strong)',
+                        color: active ? '#ffffff' : 'var(--ink)',
+                      }}
+                    >
+                      {sec.name}{' '}
+                      <span className="font-din opacity-80">{formatDistance(sec.totalKm, 0)}km</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Search / Replay Input + Solid Periwinkle Action Square (echoing "Ask anything" + [↑]) */}
+              <div className="flex items-stretch gap-1.5">
+                <input
+                  type="text"
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleQuickAction();
+                  }}
+                  aria-label="搜路线名或日期"
+                  placeholder="搜路线名或日期…"
+                  className="flex-1 min-h-[42px] px-3 rounded-[4px] border text-xs font-cjk bg-transparent outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--iris)]"
+                  style={{
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--ink)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleQuickAction}
+                  aria-label={quickQuery.trim() ? '搜索跑步记录' : '跳转查看全部跑步记录'}
+                  title={quickQuery.trim() ? '搜索记录' : '查看全部跑步记录'}
+                  className="w-11 min-h-[42px] rounded-[4px] inline-flex items-center justify-center shrink-0 cursor-pointer transition-opacity hover:opacity-95"
+                  style={{
+                    backgroundColor: 'var(--iris-bright)',
+                    color: '#ffffff',
+                  }}
+                >
+                  <ArrowUp className="w-4 h-4 rotate-45" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* -----------------------------------------------------------------
+              PLATE 8: PERIWINKLE TOPOGRAPHIC BARCODE FULL MARATHON PB TICKET
+              Exact 1:1 composition: dense barcode teeth, nested contours,
+              4-column telemetry header, expressive white autograph + baseline.
+              Click anywhere on ticket to export 1080×1920 PNG poster.
+              ----------------------------------------------------------------- */}
+          <div
+            ref={(el) => {
+              plateRefs.current.ticket = el;
+            }}
+            style={{
+              backgroundColor: '#525bce',
+              color: '#ffffff',
+              boxShadow: 'var(--plate-shadow)',
+              ...getPlateTransform('ticket'),
+            }}
+            className="lg:absolute lg:left-[608px] lg:top-[600px] lg:w-[322px] lg:h-[136px] h-[142px] rounded-[2px] overflow-hidden relative flex flex-col justify-between group"
+          >
+            {/* Full-bleed accessible button to export PB Ticket PNG without cluttering visual layout */}
+            <button
+              type="button"
+              onClick={handleExportTicketPng}
+              aria-label={`导出全马 PB 票根 PNG（${pbTimeSpaced}）`}
+              title="点击导出全马 PB 纪念票根 PNG"
+              className="absolute inset-0 z-20 cursor-pointer bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+            />
+
+            {/* Top Barcode Teeth SVG */}
+            <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
+              <defs>
+                <pattern id="motion-teeth-top" width="4" height="10" patternUnits="userSpaceOnUse">
+                  <rect x="0" y="0" width="2" height="10" fill="rgba(255,255,255,0.92)" />
+                </pattern>
+              </defs>
+              <rect width="100%" height="10" fill="url(#motion-teeth-top)" />
+            </svg>
+
+            {/* Rich Nested Topographic Contours (matching Dribbble ticket surface) */}
+            <svg
+              viewBox="0 0 322 136"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              aria-hidden="true"
+            >
+              <g fill="none" stroke="#ffffff" strokeWidth="0.75" opacity="0.18">
+                <path d="M -8 58 C 10 42, 28 48, 36 70 C 44 92, 22 118, -6 128" />
+                <path d="M -8 34 C 24 20, 52 38, 60 66 C 68 96, 48 122, 18 142" />
+                <path d="M -6 14 C 38 4, 72 28, 78 62 C 84 96, 70 124, 48 144" />
+                <path d="M 16 -6 C 58 6, 86 30, 92 64 C 98 96, 94 120, 82 144" />
+                <path d="M 48 -8 C 82 12, 98 38, 104 68 C 110 96, 114 118, 112 144" />
+                <path d="M 76 -8 C 100 18, 110 46, 118 74 C 126 102, 138 122, 146 144" />
+                <path d="M 96 -8 C 114 22, 122 50, 134 78 C 146 104, 168 122, 190 144" />
+                <path d="M 114 -8 C 128 24, 138 54, 156 80 C 174 104, 206 116, 242 132" />
+                <path d="M 134 -8 C 148 26, 162 56, 188 76 C 214 96, 248 96, 290 112 C 308 119, 318 128, 330 136" />
+                <path d="M 160 -8 C 176 22, 198 48, 232 58 C 266 68, 296 64, 330 78" />
+                <path d="M 192 -8 C 210 16, 236 32, 272 34 C 296 35, 314 30, 330 38" />
+                <path d="M 228 -8 C 246 8, 272 16, 304 14 C 316 13, 324 12, 330 16" />
+                <path d="M 262 144 C 274 118, 290 98, 316 90 L 330 88" />
+                <path d="M 288 144 C 298 126, 310 112, 330 108" />
+              </g>
+            </svg>
+
+            {/* Inner Ticket Body: Exact 4-Column Telemetry + Calligraphic Signature */}
+            <div className="relative z-10 px-4 pt-2 pb-1.5 flex-1 flex flex-col justify-between pointer-events-none">
+              <div className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.35] tracking-[0.02em] uppercase text-white">
+                <div>
+                  <div>MARATHON PB</div>
+                  <div className="text-white/95">{pbDistanceLabel}</div>
+                </div>
+                <div>
+                  <div>PB TIME</div>
+                  <div className="font-semibold tracking-[0.03em]">{pbTimeSpaced}</div>
+                </div>
+                <div className="whitespace-nowrap">
+                  {ticketSaved ? 'SAVED PNG' : 'SIGNED AT'}
+                </div>
+                <div className="whitespace-nowrap text-right">{pbDateDot}</div>
+              </div>
+
+              {/* Expressive Calligraphic Signature + Crisp Baseline */}
+              <div className="mt-auto pt-0.5">
+                <svg
+                  viewBox="0 0 260 66"
+                  className="w-[228px] h-[60px] overflow-visible"
+                  aria-label="全马完赛签名"
+                >
+                  {/* Signature Baseline */}
+                  <line
+                    x1="2"
+                    y1="56"
+                    x2="196"
+                    y2="56"
+                    stroke="rgba(255,255,255,0.68)"
+                    strokeWidth="0.9"
+                  />
+                  {/* Primary Bold Slanted Calligraphic Strokes */}
+                  <path
+                    d="M 22 37 L 82 10 L 36 62 L 88 14 C 72 28, 52 44, 42 54 C 50 51, 66 49, 68 51 C 65 53, 52 54, 48 54 C 66 54, 88 53, 100 50 C 104 49, 98 44, 86 41"
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth="2.15"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {/* High-Velocity Diagonal Right Flourish */}
+                  <path
+                    d="M 86 41 C 106 31, 132 19, 156 10"
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth="1.45"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
+
+            {/* Bottom Barcode Teeth SVG */}
+            <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
+              <defs>
+                <pattern id="motion-teeth-bot" width="4" height="10" patternUnits="userSpaceOnUse">
+                  <rect x="0" y="0" width="2" height="10" fill="rgba(255,255,255,0.92)" />
+                </pattern>
+              </defs>
+              <rect width="100%" height="10" fill="url(#motion-teeth-bot)" />
+            </svg>
+          </div>
+        </div>
+
+        {/* Quiet Scroll Cue into Full Run Archive Below */}
+        <a
+          href="#run-archive"
+          className="mt-6 inline-flex items-center gap-2 text-xs font-din tracking-wider uppercase"
+          style={{ color: 'var(--ink-muted)' }}
+        >
+          <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--iris)' }} />
+          <span>下滑查看全部 {runs.length} 条跑步记录</span>
+        </a>
+      </section>
+    );
+  }
+);

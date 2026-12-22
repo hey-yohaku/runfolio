@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.impeccable/
+.env
+.env.*
+data/raw/*
+!data/raw/.gitkeep
+.DS_Store
+*.log
+*.tsbuildinfo

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GAVIN.RUN · 城市跑步档案与物理动态志</title>
+    <meta
+      name="description"
+      content="GAVIN.RUN — 基于 Planck.js 刚体物理动效、真实城市街道 GPS 轨迹与 Garmin Personal API 的个人跑步展示网页。"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('gavin-run-theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

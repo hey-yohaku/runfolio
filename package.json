@@ -1,0 +1,47 @@
+{
+  "name": "runfolio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "browserslist": [
+    "> 0.5%",
+    "last 2 versions",
+    "not dead"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "cf:dev": "cf dev",
+    "build": "tsc -b && cf build",
+    "build:vite": "VITE_NO_CLOUDFLARE=1 tsc -b && VITE_NO_CLOUDFLARE=1 vite build",
+    "preview": "cf previews deploy",
+    "deploy": "npm run build && cf deploy --prebuilt",
+    "sync:garmin": "node scripts/sync-garmin-api.mjs",
+    "sync:data": "node scripts/import-garmin.mjs",
+    "fonts:subset": "python3 scripts/subset-oppo-font.py",
+    "test": "node --test scripts/*.test.mjs"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.487.0",
+    "planck": "^1.5.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.2",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/leaflet": "^1.9.16",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "cf": "^1.3.0",
+    "csv-parse": "^7.0.3",
+    "fast-xml-parser": "^5.12.1",
+    "fit-file-parser": "^7.1.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^7.3.8"
+  }
+}

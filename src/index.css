@@ -1,0 +1,356 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* ============================================================================
+   Self-hosted Official DINish v4.007 (SIL OFL 1.1) — Numerals & Telemetry
+   ============================================================================ */
+@font-face {
+  font-family: "DINish";
+  src: url("/fonts/dinish/DINish-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DINish";
+  src: url("/fonts/dinish/DINish-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DINish";
+  src: url("/fonts/dinish/DINish-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DINish";
+  src: url("/fonts/dinish/DINish-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DINish";
+  src: url("/fonts/dinish/DINish-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "DINish Condensed";
+  src: url("/fonts/dinish/DINishCondensed-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================================
+   OPPO Sans 4.0 — Self-hosted Subset (.woff2) + Local System Fallback
+   ============================================================================ */
+@font-face {
+  font-family: "OPPO Sans 4.0";
+  src: local("OPPO Sans 4.0"), local("OPPOSans4-Regular"), local("OPPO Sans"),
+    url("/fonts/oppo-sans/oppo-subset-400.woff2") format("woff2");
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OPPO Sans 4.0";
+  src: local("OPPO Sans 4.0 Bold"), local("OPPOSans4-Bold"), local("OPPO Sans Bold"),
+    url("/fonts/oppo-sans/oppo-subset-600.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================================
+   Gallery Studio Light & Obsidian Dark × Periwinkle Iris Tokens (WCAG AA)
+   ============================================================================ */
+:root,
+[data-theme="light"] {
+  --bg: #eaeae8;
+  --surface: #ffffff;
+  --surface-subtle: #f3f3f1;
+  --surface-hover: #f7f7f5;
+  --ink: #111214;
+  --ink-secondary: #454952;
+  --ink-muted: #595e6a;
+  --line: rgba(17, 18, 20, 0.1);
+  --line-strong: rgba(17, 18, 20, 0.22);
+  --iris: #525bce;
+  --iris-bright: #525bce;
+  --iris-soft: rgba(82, 91, 206, 0.11);
+  --iris-ink: #ffffff;
+  --map-bg: #e5e5e3;
+  --scrim: rgba(17, 18, 20, 0.56);
+  --plate-shadow: 0 1px 2px rgba(17, 18, 20, 0.04);
+}
+
+[data-theme="dark"] {
+  --bg: #0e0f13;
+  --surface: #16181f;
+  --surface-subtle: #1d2029;
+  --surface-hover: #212530;
+  --ink: #f3f4f6;
+  --ink-secondary: #b4b9c6;
+  --ink-muted: #8b91a2;
+  --line: rgba(243, 244, 246, 0.1);
+  --line-strong: rgba(243, 244, 246, 0.22);
+  --iris: #7c85f2;
+  --iris-bright: #5861d6;
+  --iris-soft: rgba(124, 133, 242, 0.16);
+  --iris-ink: #ffffff;
+  --map-bg: #13151b;
+  --scrim: rgba(6, 7, 10, 0.84);
+  --plate-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--line);
+  }
+
+  html {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: "OPPO Sans 4.0", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--ink);
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: var(--iris-bright);
+    color: #ffffff;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--iris);
+    outline-offset: 2px;
+  }
+}
+
+.font-din {
+  font-family: "DINish", "OPPO Sans 4.0", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-din-condensed {
+  font-family: "DINish Condensed", "DINish", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-cjk {
+  font-family: "OPPO Sans 4.0", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  letter-spacing: 0;
+}
+
+/* Ticket top/bottom barcode teeth rendered as crisp SVG pattern inside MotionBentoStage */
+
+/* Subtle motion wave for the slanted checkered logo mark */
+@keyframes checker-wave {
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+  50% {
+    transform: translateX(2.4px);
+  }
+}
+
+.motion-wave-odd {
+  animation: checker-wave 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.motion-wave-even {
+  animation: checker-wave 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite reverse;
+}
+
+/* Leaflet map refinements — ultra-clean architectural light/dark cartography */
+.leaflet-container {
+  background: var(--map-bg) !important;
+  font-family: "DINish", "OPPO Sans 4.0", sans-serif !important;
+}
+
+[data-theme="light"] .map-style-streets .leaflet-tile-pane {
+  filter: grayscale(1) brightness(1.06) contrast(0.92);
+}
+
+[data-theme="dark"] .map-style-streets .leaflet-tile-pane {
+  filter: invert(1) grayscale(1) brightness(0.76) contrast(1.08);
+}
+
+[data-theme="light"] .map-style-minimal .leaflet-tile-pane {
+  filter: contrast(1.12) brightness(1.03);
+}
+
+[data-theme="dark"] .map-style-minimal .leaflet-tile-pane {
+  filter: contrast(1.08) brightness(0.82);
+}
+
+.leaflet-control-attribution {
+  background: var(--surface) !important;
+  color: var(--ink-muted) !important;
+  font-size: 11px !important;
+  padding: 2px 8px !important;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.leaflet-control-attribution a {
+  color: var(--ink-secondary) !important;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 4px !important;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+
+.leaflet-control-zoom a {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border-bottom: 1px solid var(--line) !important;
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: var(--surface-subtle) !important;
+  color: var(--iris) !important;
+}
+
+/* Square periwinkle runner pin (honoring the Dribbble dotted-route square pin) */
+@keyframes pin-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(82, 91, 206, 0.55);
+  }
+  75% {
+    box-shadow: 0 0 0 11px rgba(82, 91, 206, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(82, 91, 206, 0);
+  }
+}
+
+.iris-runner-square {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #525bce;
+  border: 2.5px solid #ffffff;
+  animation: pin-pulse 1.5s infinite;
+}
+
+/* Monochrome editorial film grade so any user-supplied photo matches the gallery plate */
+.hero-photo-film {
+  filter: grayscale(1) contrast(1.08) brightness(1.02);
+}
+
+[data-theme="dark"] .hero-photo-film {
+  filter: grayscale(1) contrast(1.1) brightness(0.92);
+}
+
+/* Figma-style 6-layer optical Progressive Blur (渐进式背景模糊 · 全画幅底缘过渡) */
+.hero-progressive-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hero-pblur-1 {
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  mask-image: linear-gradient(to bottom, transparent 48%, black 62%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, black 62%);
+}
+
+.hero-pblur-2 {
+  backdrop-filter: blur(3.5px);
+  -webkit-backdrop-filter: blur(3.5px);
+  mask-image: linear-gradient(to bottom, transparent 56%, black 70%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 56%, black 70%);
+}
+
+.hero-pblur-3 {
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  mask-image: linear-gradient(to bottom, transparent 62%, black 76%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 62%, black 76%);
+}
+
+.hero-pblur-4 {
+  backdrop-filter: blur(13px);
+  -webkit-backdrop-filter: blur(13px);
+  mask-image: linear-gradient(to bottom, transparent 68%, black 82%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 68%, black 82%);
+}
+
+.hero-pblur-5 {
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  mask-image: linear-gradient(to bottom, transparent 74%, black 88%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 74%, black 88%);
+}
+
+.hero-pblur-6 {
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  mask-image: linear-gradient(to bottom, transparent 80%, black 96%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 80%, black 96%);
+}
+
+.hero-pblur-edge {
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
+  -webkit-mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
+}
+
+/* Crisp scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-wave-odd,
+  .motion-wave-even,
+  .iris-runner-square {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
