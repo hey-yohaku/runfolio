@@ -682,7 +682,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[154px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
+            className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[192px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
           >
             {/* Large Periwinkle Checkered Wave rising behind a dark silhouette ridge */}
             <div className="absolute right-2 top-3 opacity-85 pointer-events-none">
@@ -692,7 +692,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             <svg
               viewBox="0 0 180 96"
               preserveAspectRatio="none"
-              className="pointer-events-none absolute bottom-0 left-0 w-full h-24"
+              className="pointer-events-none absolute bottom-0 left-0 w-full h-28"
               aria-hidden="true"
             >
               <path
@@ -851,7 +851,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[96px] rounded-[4px] border px-3.5 py-2.5 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[102px] rounded-[4px] border px-3.5 py-2.5 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
           >
             <div className="flex items-baseline justify-between gap-2">
               <span
@@ -877,7 +877,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             </div>
 
             <div
-              className="flex items-end justify-between gap-1 h-[48px]"
+              className="flex items-end justify-between gap-1 h-[52px]"
               role="group"
               aria-label={`${chartYear} 年 12 个月跑量柱状图`}
             >
