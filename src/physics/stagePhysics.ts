@@ -35,9 +35,6 @@ export interface PhysicsFrame {
   phase: PhysicsPhase;
   elapsed: number;
   floorOn: boolean;
-  kineticEnergyJ: number;
-  peakEnergyJ: number;
-  energyHistory: number[];
   bodies: BodySnapshot[];
   impulses: ImpulseEvent[];
 }
@@ -87,8 +84,6 @@ export class StagePhysicsEngine {
   private floorBody: planck.Body | null = null;
   private items: InternalBody[] = [];
   private impulses: ImpulseEvent[] = [];
-  private energyHistory: number[] = [];
-  private peakEnergyJ = 0;
   private phase: PhysicsPhase = 'rest';
   private elapsed = 0;
   private accumulator = 0;
@@ -141,8 +136,6 @@ export class StagePhysicsEngine {
     this.stageHeight = Math.max(stageHeight, 520);
     this.elapsed = 0;
     this.accumulator = 0;
-    this.peakEnergyJ = 0;
-    this.energyHistory = [];
     this.impulses = [];
     this.phase = 'burst';
 
@@ -300,7 +293,6 @@ export class StagePhysicsEngine {
   };
 
   private emitLiveFrame(): void {
-    let totalEnergyJ = 0;
     const snapshots: BodySnapshot[] = this.items.map((item) => {
       if (this.phase === 'burst' || this.phase === 'drop') {
         const pos = item.body.getPosition();
@@ -309,12 +301,6 @@ export class StagePhysicsEngine {
         const y = pos.y * PPM;
         const vx = vel.x * PPM;
         const vy = vel.y * PPM;
-        const speedM = Math.hypot(vel.x, vel.y);
-        const mass = item.body.getMass();
-        const inertia = item.body.getInertia();
-        const omega = item.body.getAngularVelocity();
-        const ke = 0.5 * mass * speedM * speedM + 0.5 * inertia * omega * omega;
-        totalEnergyJ += ke * 140; // Scaled to readable Joules range for HUD curve
 
         const isOut = y - item.height / 2 > this.stageHeight + 30;
         return {
@@ -367,7 +353,6 @@ export class StagePhysicsEngine {
       const vy = (item.restY - item.flyStartY) * deriv;
       const vx = (item.restX - item.flyStartX) * deriv;
       const speedPx = Math.round(Math.hypot(vx, vy));
-      totalEnergyJ += speedPx * 4.2;
 
       return {
         id: item.id,
@@ -387,19 +372,12 @@ export class StagePhysicsEngine {
       };
     });
 
-    if (totalEnergyJ > this.peakEnergyJ) this.peakEnergyJ = totalEnergyJ;
-    this.energyHistory.push(totalEnergyJ);
-    if (this.energyHistory.length > 90) this.energyHistory.shift();
-
     this.onFrame({
       phase: this.phase,
       elapsed: this.elapsed,
       floorOn: this.floorBody !== null,
-      kineticEnergyJ: totalEnergyJ,
-      peakEnergyJ: this.peakEnergyJ,
-      energyHistory: [...this.energyHistory],
       bodies: snapshots,
-      impulses: [...this.impulses],
+      impulses: this.impulses,
     });
   }
 
@@ -408,9 +386,6 @@ export class StagePhysicsEngine {
       phase: 'rest',
       elapsed: this.elapsed,
       floorOn: true,
-      kineticEnergyJ: 0,
-      peakEnergyJ: this.peakEnergyJ,
-      energyHistory: [...this.energyHistory, 0],
       bodies: this.items.map((item) => ({
         id: item.id,
         label: item.label,

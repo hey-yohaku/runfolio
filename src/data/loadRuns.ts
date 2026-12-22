@@ -43,7 +43,9 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
     maxHr: item.maxHr && item.maxHr > 0 ? Math.round(item.maxHr) : undefined,
     cadence: item.avgCadence && item.avgCadence > 0 ? Math.round(item.avgCadence) : undefined,
     elevationGainM:
-      item.elevationGainM !== undefined ? Math.round(Number(item.elevationGainM) || 0) : undefined,
+      item.elevationGainM != null && Number.isFinite(Number(item.elevationGainM))
+        ? Math.round(Number(item.elevationGainM))
+        : undefined,
     calories: item.calories && item.calories > 0 ? Math.round(item.calories) : undefined,
     runType: item.type,
     city,

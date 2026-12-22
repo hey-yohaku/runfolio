@@ -88,5 +88,4 @@ export interface RunsDataset {
   runs: RunActivity[];
 }
 
-export type YearFilter = '2026' | '2025' | '2024' | 'ALL';
 export type ThemeMode = 'dark' | 'light';

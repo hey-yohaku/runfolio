@@ -318,6 +318,11 @@ export function IdentityHighlightCard() {
         className="flex items-center justify-center gap-2.5 max-[1099px]:gap-3.5"
         role="group"
         aria-label="个人名片与社交链接"
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            clearActive();
+          }
+        }}
       >
         {ITEMS.map((item) => {
           const isCurrent = activeKey === item.key;
@@ -333,8 +338,9 @@ export function IdentityHighlightCard() {
               onMouseEnter={() => {
                 if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
               }}
-              onFocus={() => handleSelect(item.key)}
-              onBlur={clearActive}
+              onFocus={() => {
+                if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
+              }}
               onClick={() => void handleAction(item)}
               className="w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]"
               style={{

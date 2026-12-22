@@ -47,7 +47,7 @@ export function formatWeekdayZh(isoDate: string): string {
 
 export function formatTimeOfDay(startedAt: string): string {
   const match = startedAt.match(/T(\d{2}:\d{2})/);
-  return match ? match[1] : '06:30';
+  return match ? match[1] : '';
 }
 
 export function getMonthLabels(monthIndex: number): { zh: string; en: string } {

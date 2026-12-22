@@ -32,12 +32,13 @@ def main():
         sys.exit(f'找不到 OPPO Sans 4.0 TTF：{ttf}，请通过 OPPO_SANS_TTF 指定路径')
 
     css = CSS_PATH.read_text()
-    ranges = re.findall(r'U\+([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?', css.split('unicode-range:')[1])
     cps = set()
-    for a, b in ranges:
-        lo = int(a, 16)
-        hi = int(b, 16) if b else lo
-        cps.update(range(lo, hi + 1))
+    if 'unicode-range:' in css:
+        ranges = re.findall(r'U\+([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?', css.split('unicode-range:')[1])
+        for a, b in ranges:
+            lo = int(a, 16)
+            hi = int(b, 16) if b else lo
+            cps.update(range(lo, hi + 1))
 
     used = set()
     for pattern in ('src/**/*.ts', 'src/**/*.tsx'):
@@ -86,8 +87,9 @@ def main():
         else:
             parts.append(f'U+{cps[i]:X}-{cps[j]:X}')
         i = j + 1
-    CSS_PATH.write_text(re.sub(r'unicode-range: [^;]+;', f'unicode-range: {", ".join(parts)};', css))
-    print(f'subset.css updated: {len(cps)} codepoints')
+    if 'unicode-range:' in css:
+        CSS_PATH.write_text(re.sub(r'unicode-range: [^;]+;', f'unicode-range: {", ".join(parts)};', css))
+    print(f'subset complete: {len(cps)} codepoints')
 
 if __name__ == '__main__':
     main()

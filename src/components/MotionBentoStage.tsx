@@ -34,8 +34,16 @@ import { IdentityHighlightCard } from './IdentityHighlightCard';
 import type { PhysicsDebugOverlayHandle } from './PhysicsDebugOverlay';
 import { generateTopoContours } from '../utils/topoContours';
 
+let debugOverlayModulePromise: Promise<typeof import('./PhysicsDebugOverlay')> | null = null;
+function loadDebugOverlayModule() {
+  if (!debugOverlayModulePromise) {
+    debugOverlayModulePromise = import('./PhysicsDebugOverlay');
+  }
+  return debugOverlayModulePromise;
+}
+
 const LazyPhysicsDebugOverlay = lazy(() =>
-  import('./PhysicsDebugOverlay').then((m) => ({ default: m.PhysicsDebugOverlay }))
+  loadDebugOverlayModule().then((m) => ({ default: m.PhysicsDebugOverlay }))
 );
 
 let physicsModulePromise: Promise<typeof import('../physics/stagePhysics')> | null = null;
@@ -90,6 +98,27 @@ function formatNowClock(d: Date): string {
   return `${h}:${m}:${s}`;
 }
 
+/** Isolated 1Hz clock so ticking never re-renders the 8-plate stage or Leaflet map */
+function LiveClock() {
+  const [nowClock, setNowClock] = useState(() => formatNowClock(new Date()));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowClock(formatNowClock(new Date()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <span
+      className="font-din text-[11px] font-semibold tracking-[0.02em]"
+      style={{ color: '#111318' }}
+    >
+      {nowClock}
+    </span>
+  );
+}
+
 export function MotionBentoStage({
   chartYear,
   monthlyBuckets,
@@ -109,6 +138,7 @@ export function MotionBentoStage({
     const debugOverlayRef = useRef<PhysicsDebugOverlayHandle | null>(null);
     const engineRef = useRef<StagePhysicsEngine | null>(null);
     const wireframeVisibleRef = useRef(false);
+    const ticketSavedTimerRef = useRef<number | null>(null);
 
     const [isAnimating, setIsAnimating] = useState(false);
     const [showWireframe, setShowWireframe] = useState(false);
@@ -118,7 +148,6 @@ export function MotionBentoStage({
     );
     const [activeMonthBarIdx, setActiveMonthBarIdx] = useState<number>(peakMonthIndex);
     const [ticketSaved, setTicketSaved] = useState(false);
-    const [nowClock, setNowClock] = useState(() => formatNowClock(new Date()));
     const [scrolled, setScrolled] = useState(false);
 
     useEffect(() => {
@@ -126,10 +155,11 @@ export function MotionBentoStage({
     }, [peakMonthIndex, chartYear]);
 
     useEffect(() => {
-      const id = window.setInterval(() => {
-        setNowClock(formatNowClock(new Date()));
-      }, 1000);
-      return () => window.clearInterval(id);
+      return () => {
+        if (ticketSavedTimerRef.current) {
+          window.clearTimeout(ticketSavedTimerRef.current);
+        }
+      };
     }, []);
 
     useEffect(() => {
@@ -202,12 +232,11 @@ export function MotionBentoStage({
 
     const prefetchPhysics = useCallback(() => {
       void loadPhysicsModule();
-      void import('./PhysicsDebugOverlay');
+      void loadDebugOverlayModule();
     }, []);
 
     const ensurePhysicsEngine = useCallback(async (): Promise<StagePhysicsEngine | null> => {
-      if (engineRef.current) return engineRef.current;
-      const mod = await loadPhysicsModule();
+      const [mod] = await Promise.all([loadPhysicsModule(), loadDebugOverlayModule()]);
       if (!engineRef.current) {
         engineRef.current = new mod.StagePhysicsEngine({
           onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
@@ -283,6 +312,7 @@ export function MotionBentoStage({
     );
 
     const displayRun = focusedRun ?? stats.latestRun;
+    const mapRuns = useMemo(() => (displayRun ? [displayRun] : []), [displayRun]);
 
     // Most recent 5 runs ordered chronologically left-to-right (echoing Dribbble's `25 26 27 [28·] 29 ...`)
     const recentRuns = useMemo(() => runs.slice(0, 5).reverse(), [runs]);
@@ -342,6 +372,7 @@ export function MotionBentoStage({
     }, [marathonPb]);
 
     const handleExportTicketPng = async () => {
+      if (isLoading || !marathonPb) return;
       if (document.fonts?.ready) await document.fonts.ready;
       const canvas = document.createElement('canvas');
       canvas.width = 1080;
@@ -446,12 +477,31 @@ export function MotionBentoStage({
         ctx.fillText(rec.value, x, y + 58, 420);
       });
 
-      const link = document.createElement('a');
-      link.download = `gavin-run-marathon-pb-${marathonPb?.date ?? 'ticket'}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      const filename = `gavin-run-marathon-pb-${marathonPb.date}.png`;
+      const triggerDownload = (href: string, revoke?: () => void) => {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = href;
+        link.click();
+        if (revoke) window.setTimeout(revoke, 1000);
+      };
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        triggerDownload(url, () => URL.revokeObjectURL(url));
+      } else {
+        triggerDownload(canvas.toDataURL('image/png'));
+      }
+
       setTicketSaved(true);
-      window.setTimeout(() => setTicketSaved(false), 2400);
+      if (ticketSavedTimerRef.current) window.clearTimeout(ticketSavedTimerRef.current);
+      ticketSavedTimerRef.current = window.setTimeout(() => {
+        setTicketSaved(false);
+        ticketSavedTimerRef.current = null;
+      }, 2400);
     };
 
     return (
@@ -697,12 +747,7 @@ export function MotionBentoStage({
 
               {/* Top Bar: Live Local Clock + Animated Brand Mark */}
               <div className="relative z-20 px-3 pt-3 flex items-center justify-between">
-                <span
-                  className="font-din text-[11px] font-semibold tracking-[0.02em]"
-                  style={{ color: '#111318' }}
-                >
-                  {nowClock}
-                </span>
+                <LiveClock />
                 <MotionMark className="w-5 h-4" color="#111318" animated={!isAnimating} />
               </div>
 
@@ -888,7 +933,7 @@ export function MotionBentoStage({
               <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[182px] sm:max-[1099px]:min-h-[176px]">
                 <div className="absolute inset-0 z-0 overflow-hidden">
                   <RealStreetMap
-                    runs={displayRun ? [displayRun] : []}
+                    runs={mapRuns}
                     focusedRun={displayRun}
                     theme={theme}
                     mapStyle="minimal"
@@ -1092,10 +1137,11 @@ export function MotionBentoStage({
             {/* Full-bleed accessible button to export PB Ticket PNG without cluttering visual layout */}
             <button
               type="button"
+              disabled={isLoading || !marathonPb}
               onClick={handleExportTicketPng}
               aria-label={`导出全马 PB 票根 PNG（${pbTimeSpaced}）`}
-              title="点击导出全马 PB 纪念票根 PNG"
-              className="absolute inset-0 z-20 cursor-pointer bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+              title={marathonPb ? '点击导出全马 PB 纪念票根 PNG' : '暂无全马 PB 数据'}
+              className="absolute inset-0 z-20 cursor-pointer disabled:cursor-default bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
             />
 
             {/* Top Barcode Teeth SVG */}

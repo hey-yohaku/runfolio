@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { RunActivity, ThemeMode } from '../types/run';
 
@@ -27,7 +27,7 @@ const TILE_ATTR =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const ESRI_ATTR = 'Tiles &copy; Esri';
 
-export function RealStreetMap({
+export const RealStreetMap = memo(function RealStreetMap({
   runs,
   focusedRun,
   theme,
@@ -249,8 +249,10 @@ export function RealStreetMap({
         activeBoundsRef.current = bounds;
         map.whenReady(() => {
           map.invalidateSize();
+          const prefersReduced =
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
           if (isMinimal) {
-            const shouldAnimate = hasFittedOnceRef.current;
+            const shouldAnimate = hasFittedOnceRef.current && !prefersReduced;
             hasFittedOnceRef.current = true;
             map.fitBounds(bounds, {
               paddingTopLeft: [leftPaddingPx, 18],
@@ -261,23 +263,43 @@ export function RealStreetMap({
             });
           } else {
             hasFittedOnceRef.current = true;
-            map.flyToBounds(bounds, {
-              paddingTopLeft: [leftPaddingPx, 36],
-              paddingBottomRight: [36, bottomPaddingPx],
-              duration: 0.85,
-              maxZoom: 15,
-            });
+            if (prefersReduced) {
+              map.fitBounds(bounds, {
+                paddingTopLeft: [leftPaddingPx, 36],
+                paddingBottomRight: [36, bottomPaddingPx],
+                animate: false,
+                maxZoom: 15,
+              });
+            } else {
+              map.flyToBounds(bounds, {
+                paddingTopLeft: [leftPaddingPx, 36],
+                paddingBottomRight: [36, bottomPaddingPx],
+                duration: 0.85,
+                maxZoom: 15,
+              });
+            }
           }
         });
       }
     } else if (allBounds.isValid()) {
       activeBoundsRef.current = allBounds;
-      map.flyToBounds(allBounds, {
-        paddingTopLeft: [leftPaddingPx, 30],
-        paddingBottomRight: [30, bottomPaddingPx],
-        duration: 0.7,
-        maxZoom: 13,
-      });
+      const prefersReduced =
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      if (prefersReduced) {
+        map.fitBounds(allBounds, {
+          paddingTopLeft: [leftPaddingPx, 30],
+          paddingBottomRight: [30, bottomPaddingPx],
+          animate: false,
+          maxZoom: 13,
+        });
+      } else {
+        map.flyToBounds(allBounds, {
+          paddingTopLeft: [leftPaddingPx, 30],
+          paddingBottomRight: [30, bottomPaddingPx],
+          duration: 0.7,
+          maxZoom: 13,
+        });
+      }
     }
   }, [runs, focusedRun, theme, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
 
@@ -302,4 +324,4 @@ export function RealStreetMap({
       )}
     </div>
   );
-}
+});

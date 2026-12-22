@@ -190,13 +190,16 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
       longestRun = run;
     }
 
-    const mIdx = Math.max(0, Math.min(11, parseInt(run.date.slice(5, 7), 10) - 1));
-    const bucket = months[mIdx];
-    bucket.distanceKm += run.distanceKm;
-    bucket.runCount += 1;
-    monthDur[mIdx] += run.durationSec;
-    if (!bucket.topRun || run.distanceKm > bucket.topRun.distanceKm) {
-      bucket.topRun = run;
+    const rawMonth = parseInt(run.date.slice(5, 7), 10);
+    if (Number.isFinite(rawMonth)) {
+      const mIdx = Math.max(0, Math.min(11, rawMonth - 1));
+      const bucket = months[mIdx];
+      bucket.distanceKm += run.distanceKm;
+      bucket.runCount += 1;
+      monthDur[mIdx] += run.durationSec;
+      if (!bucket.topRun || run.distanceKm > bucket.topRun.distanceKm) {
+        bucket.topRun = run;
+      }
     }
   }
 
