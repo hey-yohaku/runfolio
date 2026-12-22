@@ -12,6 +12,7 @@ import {
   Footprints,
   Heart,
   Moon,
+  MoreHorizontal,
   Mountain,
   Sun,
 } from 'lucide-react';
@@ -138,7 +139,6 @@ export function MotionBentoStage({
     const debugOverlayRef = useRef<PhysicsDebugOverlayHandle | null>(null);
     const engineRef = useRef<StagePhysicsEngine | null>(null);
     const wireframeVisibleRef = useRef(false);
-    const ticketSavedTimerRef = useRef<number | null>(null);
 
     const [isAnimating, setIsAnimating] = useState(false);
     const [showWireframe, setShowWireframe] = useState(false);
@@ -147,20 +147,11 @@ export function MotionBentoStage({
       () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
     );
     const [activeMonthBarIdx, setActiveMonthBarIdx] = useState<number>(peakMonthIndex);
-    const [ticketSaved, setTicketSaved] = useState(false);
     const [scrolled, setScrolled] = useState(false);
 
     useEffect(() => {
       setActiveMonthBarIdx(peakMonthIndex);
     }, [peakMonthIndex, chartYear]);
-
-    useEffect(() => {
-      return () => {
-        if (ticketSavedTimerRef.current) {
-          window.clearTimeout(ticketSavedTimerRef.current);
-        }
-      };
-    }, []);
 
     useEffect(() => {
       const onScroll = () => setScrolled(window.scrollY > 12);
@@ -371,138 +362,13 @@ export function MotionBentoStage({
       return projectGpsToSvgPath(pts, 120, 58, 3, { alignLeft: true });
     }, [marathonPb]);
 
-    const handleExportTicketPng = async () => {
-      if (isLoading || !marathonPb) return;
-      if (document.fonts?.ready) await document.fonts.ready;
-      const canvas = document.createElement('canvas');
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      ctx.fillStyle = '#525bce';
-      ctx.fillRect(0, 0, 1080, 1920);
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      for (let x = 24; x < 1056; x += 14) {
-        ctx.fillRect(x, 26, 5, 28);
-        ctx.fillRect(x, 1866, 5, 28);
-      }
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = 2.5;
-      for (let ring = 0; ring < 9; ring++) {
-        ctx.beginPath();
-        const baseY = 360 + ring * 135;
-        ctx.moveTo(0, baseY);
-        ctx.bezierCurveTo(320, baseY - 90, 740, baseY + 100, 1080, baseY - 40);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '600 28px "DINish", sans-serif';
-      ctx.fillText(`MARATHON PB · ${pbDistanceLabel}`, 84, 150);
-      ctx.fillText(
-        `${pbDateDot}${pbCityLabel ? ` · ${pbCityLabel}` : ''} · PACE ${pbPaceLabel}/KM`,
-        84,
-        196
-      );
-      ctx.font = '700 156px "DINish", sans-serif';
-      ctx.fillText(pbTimeSpaced, 80, 420, 920);
-      ctx.font = '600 34px "OPPO Sans 4.0", "DINish", sans-serif';
-      ctx.fillText(
-        `${marathonPb?.raceName ?? 'FULL MARATHON'}${marathonPb?.avgHr ? ` · ♥ ${marathonPb.avgHr} BPM` : ''}`,
-        84,
-        492,
-        920
-      );
-
-      // Draw real Full Marathon PB GPS course silhouette (strictly North-Up) in center poster frame
-      const posterPts = marathonPb?.gpsPoints ?? [];
-      if (posterPts.length >= 2) {
-        const proj = projectGpsToSvgPath(posterPts, 912, 620, 44);
-        const originX = 84;
-        const originY = 580;
-
-        // Soft halo under GPS track
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 18;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        proj.mapped.forEach(([px, py], i) => {
-          if (i === 0) ctx.moveTo(originX + px, originY + py);
-          else ctx.lineTo(originX + px, originY + py);
-        });
-        ctx.stroke();
-
-        // Crisp white PB route polyline
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 8;
-        ctx.beginPath();
-        proj.mapped.forEach(([px, py], i) => {
-          if (i === 0) ctx.moveTo(originX + px, originY + py);
-          else ctx.lineTo(originX + px, originY + py);
-        });
-        ctx.stroke();
-
-        // Start circle & Finish square
-        ctx.fillStyle = '#525bce';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(originX + proj.start[0], originY + proj.start[1], 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(originX + proj.end[0] - 10, originY + proj.end[1] - 10, 20, 20);
-      }
-
-      // Baseline divider above career PR grid
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(84, 1270);
-      ctx.lineTo(996, 1270);
-      ctx.stroke();
-
-      stats.records.forEach((rec, i) => {
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const x = 84 + col * 468;
-        const y = 1360 + row * 124;
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.font = '500 26px "OPPO Sans 4.0", "PingFang SC", sans-serif';
-        ctx.fillText(rec.label, x, y, 420);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 48px "DINish", sans-serif';
-        ctx.fillText(rec.value, x, y + 58, 420);
-      });
-
-      const filename = `gavin-run-marathon-pb-${marathonPb.date}.png`;
-      const triggerDownload = (href: string, revoke?: () => void) => {
-        const link = document.createElement('a');
-        link.download = filename;
-        link.href = href;
-        link.click();
-        if (revoke) window.setTimeout(revoke, 1000);
-      };
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png')
-      );
-      if (blob) {
-        const url = URL.createObjectURL(blob);
-        triggerDownload(url, () => URL.revokeObjectURL(url));
-      } else {
-        triggerDownload(canvas.toDataURL('image/png'));
-      }
-
-      setTicketSaved(true);
-      if (ticketSavedTimerRef.current) window.clearTimeout(ticketSavedTimerRef.current);
-      ticketSavedTimerRef.current = window.setTimeout(() => {
-        setTicketSaved(false);
-        ticketSavedTimerRef.current = null;
-      }, 2400);
-    };
+    const scrollToArchive = useCallback(() => {
+      const el = document.getElementById('run-archive');
+      if (!el) return;
+      const prefersReduced =
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+    }, []);
 
     return (
       <section
@@ -1066,15 +932,12 @@ export function MotionBentoStage({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' })
-                    }
+                    onClick={scrollToArchive}
                     aria-label="下滑查看全部跑步记录"
                     title="查看全部跑步记录"
-                    className="w-9 h-12 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-subtle)] active:scale-[0.96] shrink-0"
-                    style={{ color: 'var(--ink-muted)' }}
+                    className="flex-1 max-w-[46px] h-12 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ease-out)] text-[var(--ink)] bg-[var(--surface-subtle)] border-[var(--line)] hover:bg-[var(--iris-soft)] hover:border-[var(--iris)] hover:text-[var(--iris)] active:scale-[0.96]"
                   >
-                    ···
+                    <MoreHorizontal className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
                   </button>
                 </div>
 
@@ -1120,8 +983,7 @@ export function MotionBentoStage({
           {/* -----------------------------------------------------------------
               PLATE 8: PERIWINKLE TOPOGRAPHIC BARCODE FULL MARATHON PB TICKET
               Exact 1:1 composition: dense barcode teeth, nested contours,
-              4-column telemetry header, expressive white autograph + baseline.
-              Click anywhere on ticket to export 1080×1920 PNG poster.
+              4-column telemetry header, real North-Up Full Marathon PB GPS track.
               ----------------------------------------------------------------- */}
           <div
             ref={(el) => {
@@ -1132,18 +994,8 @@ export function MotionBentoStage({
               color: '#ffffff',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[142px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between group"
+            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[142px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between"
           >
-            {/* Full-bleed accessible button to export PB Ticket PNG without cluttering visual layout */}
-            <button
-              type="button"
-              disabled={isLoading || !marathonPb}
-              onClick={handleExportTicketPng}
-              aria-label={`导出全马 PB 票根 PNG（${pbTimeSpaced}）`}
-              title={marathonPb ? '点击导出全马 PB 纪念票根 PNG' : '暂无全马 PB 数据'}
-              className="absolute inset-0 z-20 cursor-pointer disabled:cursor-default bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
-            />
-
             {/* Top Barcode Teeth SVG */}
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
               <defs>
@@ -1195,7 +1047,7 @@ export function MotionBentoStage({
                   <div className="text-white/95">{pbPaceLabel}</div>
                 </div>
                 <div className="whitespace-nowrap text-right">
-                  <div>{ticketSaved ? 'SAVED PNG' : 'DATE'}</div>
+                  <div>DATE</div>
                   <div className="text-white/95">{pbDateDot}</div>
                 </div>
               </div>

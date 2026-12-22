@@ -187,7 +187,10 @@ export function CircuitLogSection({
   };
 
   return (
-    <section id="run-archive" className="w-full px-4 sm:px-6 pb-8">
+    <section
+      id="run-archive"
+      className="w-full px-4 sm:px-6 pb-8 scroll-mt-[calc(4rem+env(safe-area-inset-top,0px))]"
+    >
       <div
         className="mx-auto w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] min-[1100px]:max-w-[1060px] rounded-[5px] border"
         style={{

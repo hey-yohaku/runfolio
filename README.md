@@ -8,7 +8,7 @@
   - **交互式个人名片卡**：悬停/点击图标联动高亮 `gavin@atgavin.cv` 对应片段并滑动建筑感虚线括号，支持一键复制与外链跳转。
   - **120Hz Box2D 刚体物理彩蛋（`CLICK · MOTION`）**：踢飞与坠落阶段呈现实时刚体线框与碰撞冲量，飞回阶段隐藏线框纯净归位（零每帧 React 重渲染）。
   - **单次轨迹票券联动 + 年度月跑量柱状图**：左侧渐进式模糊街道地图与右侧最近 5 次跑步日历隔着 45° V 型票口虚线一体联动；上方 12 个月柱状图纯 GPU `scaleY` 驱动。
-  - **全马 PB 真实 GPS 票根**：正北朝上渲染真实全马 PB 赛道 GPS 轨迹，点击卡片可直接导出 `1080×1920` PNG 纪念票根。
+  - **全马 PB 真实 GPS 票根**：正北朝上渲染真实全马 PB 赛道 GPS 轨迹，呈现完赛成绩、配速与心率记录。
 - **Garmin Connect 中国区 Personal API 自动同步**（[scripts/sync-garmin-api.mjs](scripts/sync-garmin-api.mjs)）：
   - 直接通过 `personal.connectapi.garmin.cn` 拉取全部跑步活动与原始 FIT（ZIP），解析 GPS 轨迹、逐公里分段、心率区间，增量原子写入 `public/data/activities.json`。
   - 同时保留本地 `.fit / .gpx / .csv` 离线导入工具（[scripts/import-garmin.mjs](scripts/import-garmin.mjs)）。

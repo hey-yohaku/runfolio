@@ -11,13 +11,6 @@ export interface MonthlyBucket {
   topRun: RunActivity | null;
 }
 
-export interface PersonalRecordItem {
-  rank: string;
-  label: string;
-  value: string;
-  run: RunActivity | null;
-}
-
 export interface SeasonStats {
   totalDistanceKm: number;
   totalRuns: number;
@@ -29,57 +22,8 @@ export interface SeasonStats {
   longestStreakDays: number;
   months: MonthlyBucket[];
   peakMonthIndex: number;
-  records: PersonalRecordItem[];
   longestRun: RunActivity | null;
   latestRun: RunActivity | null;
-}
-
-function formatClock(sec: number): string {
-  const total = Math.max(0, Math.round(sec));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-  return `${m}'${String(s).padStart(2, '0')}"`;
-}
-
-function computeBestWindowSec(runs: RunActivity[], targetKm: number): { sec: number; run: RunActivity } | null {
-  let bestSec = Infinity;
-  let bestRun: RunActivity | null = null;
-
-  for (const run of runs) {
-    if (run.distanceKm < targetKm - 0.15) continue;
-
-    // Prefer genuine consecutive km split window when splits exist
-    const splits = run.paceSplits;
-    const windowSize = Math.round(targetKm);
-    if (splits && splits.length >= windowSize && windowSize <= 12) {
-      let sum = 0;
-      for (let i = 0; i < windowSize; i++) sum += splits[i];
-      if (sum < bestSec) {
-        bestSec = sum;
-        bestRun = run;
-      }
-      for (let i = windowSize; i < splits.length; i++) {
-        sum += splits[i] - splits[i - windowSize];
-        if (sum < bestSec) {
-          bestSec = sum;
-          bestRun = run;
-        }
-      }
-    } else {
-      // Honest actual full-run pace scaled to exact distance (never artificial flattering multipliers)
-      const est = Math.round(run.paceSecPerKm * targetKm);
-      if (est < bestSec) {
-        bestSec = est;
-        bestRun = run;
-      }
-    }
-  }
-
-  return bestRun && Number.isFinite(bestSec) ? { sec: bestSec, run: bestRun } : null;
 }
 
 function computeLongestStreak(runs: RunActivity[]): number {
@@ -213,37 +157,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
     }
   }
 
-  const pb5k = computeBestWindowSec(runs, 5);
-  const pb10k = computeBestWindowSec(runs, 10);
-  const pbHalf = computeBestWindowSec(runs, 21.0975);
-
-  const records: PersonalRecordItem[] = [
-    {
-      rank: '01',
-      label: '5K 最佳',
-      value: pb5k ? formatClock(pb5k.sec) : '—',
-      run: pb5k?.run ?? null,
-    },
-    {
-      rank: '02',
-      label: '10K 最佳',
-      value: pb10k ? formatClock(pb10k.sec) : '—',
-      run: pb10k?.run ?? null,
-    },
-    {
-      rank: '03',
-      label: '半马 21.1K',
-      value: pbHalf ? formatClock(pbHalf.sec) : '—',
-      run: pbHalf?.run ?? null,
-    },
-    {
-      rank: '04',
-      label: '最长单次',
-      value: longestRun ? `${longestRun.distanceKm.toFixed(1)} KM` : '—',
-      run: longestRun,
-    },
-  ];
-
   return {
     totalDistanceKm: Number(totalDistanceKm.toFixed(1)),
     totalRuns: runs.length,
@@ -255,7 +168,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
     longestStreakDays: computeLongestStreak(runs),
     months,
     peakMonthIndex,
-    records,
     longestRun,
     latestRun: runs[0] ?? null,
   };
