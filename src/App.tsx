@@ -153,7 +153,7 @@ export function App() {
       </main>
 
       <footer
-        className="mx-auto max-w-[1060px] px-4 sm:px-6 pb-10 pt-2 flex items-center justify-between gap-2 text-xs font-din tracking-[0.06em] uppercase"
+        className="mx-auto max-w-[460px] sm:max-w-[680px] md:max-w-[1060px] px-4 sm:px-6 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2 text-xs font-din tracking-[0.06em] uppercase"
         style={{ color: 'var(--ink-muted)' }}
       >
         <span>BUILT BY GAVIN</span>

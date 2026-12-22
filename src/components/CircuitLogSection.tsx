@@ -181,7 +181,7 @@ export function CircuitLogSection({
   return (
     <section
       id="run-archive"
-      className="mx-auto max-w-[1060px] px-3 sm:px-6 pb-8"
+      className="mx-auto max-w-[460px] sm:max-w-[680px] md:max-w-[1060px] px-3 sm:px-6 pb-8"
     >
       <div
         className="rounded-[5px] border"
@@ -438,10 +438,10 @@ export function CircuitLogSection({
                     </div>
                   </div>
 
-                  {/* Mobile Row */}
+                  {/* Mobile Row: Clean 2-Line Structure + Single-Row Telemetry (Zero Orphan Wraps) */}
                   <div className="md:hidden px-4 py-3.5 flex items-center gap-3">
                     <div
-                      className="w-12 h-10 rounded-[6px] border shrink-0 flex items-center justify-center"
+                      className="w-12 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
                       style={{
                         backgroundColor: 'var(--surface-subtle)',
                         borderColor: 'var(--line)',
@@ -449,14 +449,28 @@ export function CircuitLogSection({
                       aria-hidden="true"
                     >
                       <svg viewBox="0 0 46 32" className="w-10 h-7 overflow-visible">
-                        <path
-                          d={svg.d}
-                          fill="none"
-                          stroke={strokeColor}
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
+                        {svg.d ? (
+                          <path
+                            d={svg.d}
+                            fill="none"
+                            stroke={strokeColor}
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        ) : (
+                          <line
+                            x1="10"
+                            y1="16"
+                            x2="36"
+                            y2="16"
+                            stroke={strokeColor}
+                            strokeWidth="1.8"
+                            strokeDasharray="3 3"
+                            strokeLinecap="round"
+                            opacity="0.45"
+                          />
+                        )}
                       </svg>
                     </div>
 
@@ -469,13 +483,28 @@ export function CircuitLogSection({
                           {formatDistance(run.distanceKm, 2)} km
                         </span>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs" style={{ color: 'var(--ink-muted)' }}>
-                        <span className="font-din">{dateDot} {timeOfDay}</span>
-                        <span className="font-din" style={{ color: 'var(--ink-secondary)' }}>{formatPace(run.paceSecPerKm)}</span>
-                        <span className="font-din">{formatDurationClock(run.durationSec)}</span>
-                        {run.avgHr && <span className="font-din">{run.avgHr} bpm</span>}
-                        {run.cadence && <span className="font-din">{run.cadence} spm</span>}
-                        {run.elevationGainM !== undefined && <span className="font-din">{run.elevationGainM}m</span>}
+
+                      <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate" style={{ color: 'var(--ink-muted)' }}>
+                          <span className="font-din">{dateDot}</span>{' '}
+                          <span className="font-din">{timeOfDay}</span>
+                          <span className="mx-1">·</span>
+                          <span className="font-cjk">{typeLabel}</span>
+                        </span>
+                        <span className="font-din shrink-0 font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                          {formatPace(run.paceSecPerKm)}
+                          <span className="mx-1.5 opacity-50">·</span>
+                          {formatDurationClock(run.durationSec)}
+                        </span>
+                      </div>
+
+                      <div
+                        className="mt-0.5 flex items-center gap-3 text-[11px] font-din"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        {run.avgHr && <span>HR {run.avgHr}</span>}
+                        {run.cadence && <span>{run.cadence} spm</span>}
+                        {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
                       </div>
                     </div>
                   </div>

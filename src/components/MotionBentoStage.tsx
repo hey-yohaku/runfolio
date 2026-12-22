@@ -105,6 +105,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
 
     const [frame, setFrame] = useState<PhysicsFrame | null>(null);
     const [stageSize, setStageSize] = useState({ width: 1060, height: 740 });
+    const [isCompactViewport, setIsCompactViewport] = useState(
+      () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
+    );
     const [quickQuery, setQuickQuery] = useState('');
     const [ticketSaved, setTicketSaved] = useState(false);
     const [nowClock, setNowClock] = useState(() => formatNowClock(new Date()));
@@ -130,11 +133,16 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       const update = () => {
         const r = el.getBoundingClientRect();
         setStageSize({ width: r.width, height: r.height });
+        setIsCompactViewport(window.innerWidth < 640);
       };
       update();
       const ro = new ResizeObserver(update);
       ro.observe(el);
-      return () => ro.disconnect();
+      window.addEventListener('resize', update, { passive: true });
+      return () => {
+        ro.disconnect();
+        window.removeEventListener('resize', update);
+      };
     }, []);
 
     useEffect(() => {
@@ -328,7 +336,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     return (
       <section
         id="motion-stage"
-        className="relative w-full min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-3 sm:px-6 pt-16 pb-10 sm:py-12"
+        className="relative w-full min-[1100px]:min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-3 sm:px-6 pt-20 pb-8 min-[1100px]:py-12"
       >
         {/* Fixed Top Header: transparent at top, frosted glass when scrolling */}
         <header
@@ -371,12 +379,13 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
 
         {/* =====================================================================
             THE EXACT 8-PLATE SCULPTURAL ASYMMETRIC DRIBBBLE ARTBOARD
-            Desktop (≥1080px): Exact 1060×740 floating collage on open #EAEAE8 canvas
-            Mobile/Tablet (<1080px): Clean responsive stacked flow
+            Desktop (≥1100px): Exact 1060×740 floating collage on open #EAEAE8 canvas
+            Tablet (640–1099px): Curated 2-column magazine grid (max-w-680px)
+            Mobile (<640px): Story-first visual priority (Hero -> Dates+Map -> PB -> 2-col Climb+Motion -> Brand -> Nav)
             ===================================================================== */}
         <div
           ref={stageRef}
-          className="relative w-full max-w-[1060px] lg:w-[1060px] lg:h-[740px] flex flex-col gap-3.5 lg:block overflow-visible"
+          className="relative w-full max-w-[460px] sm:max-w-[680px] min-[1100px]:max-w-[1060px] min-[1100px]:w-[1060px] min-[1100px]:h-[740px] grid grid-cols-2 gap-3 sm:gap-3.5 min-[1100px]:block overflow-visible"
         >
           {/* Optional Live 120Hz Box2D Wireframe & Kinetic Energy Layer */}
           {debugWireframe && (
@@ -400,7 +409,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('nav'),
             }}
-            className="lg:absolute lg:left-[108px] lg:top-[188px] lg:w-[184px] lg:h-[64px] rounded-[4px] border p-2 flex items-center justify-between gap-2"
+            className="order-8 col-span-2 sm:order-8 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[108px] min-[1100px]:top-[188px] min-[1100px]:w-[184px] min-[1100px]:h-[64px] rounded-[4px] border p-2 flex items-center justify-between gap-2"
           >
             <button
               type="button"
@@ -454,7 +463,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('promo'),
             }}
-            className="lg:absolute lg:left-[16px] lg:top-[266px] lg:w-[276px] lg:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
+            className="order-7 col-span-2 sm:order-2 sm:col-span-1 max-[639px]:min-h-[126px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[16px] min-[1100px]:top-[266px] min-[1100px]:w-[276px] min-[1100px]:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
           >
             {/* Unified Marching-Squares topographic contour map emerging across right & bottom-right */}
             <svg
@@ -508,7 +517,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('hill'),
             }}
-            className="lg:absolute lg:left-[112px] lg:top-[432px] lg:w-[180px] lg:h-[154px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
+            className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[154px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
           >
             {/* Large Periwinkle Checkered Wave rising behind a dark silhouette ridge */}
             <div className="absolute right-2 top-3 opacity-85 pointer-events-none">
@@ -564,7 +573,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('hero'),
             }}
-            className="lg:absolute lg:left-[308px] lg:top-[14px] lg:w-[284px] lg:h-[380px] min-h-[380px] rounded-[4px] border p-2.5 flex flex-col"
+            className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-[639px]:aspect-[4/4.35] sm:max-[1099px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
           >
             {/* Full-bleed inner poster frame: runner rises cleanly above, Progressive Blur melts directly behind the typography */}
             <div
@@ -649,7 +658,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('logo'),
             }}
-            className="lg:absolute lg:left-[608px] lg:top-[164px] lg:w-[170px] lg:h-[114px] rounded-[4px] overflow-hidden"
+            className="order-6 col-span-1 sm:order-7 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[164px] min-[1100px]:w-[170px] min-[1100px]:h-[114px] rounded-[4px] overflow-hidden"
           >
             <button
               type="button"
@@ -679,7 +688,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('dates'),
             }}
-            className="lg:absolute lg:left-[608px] lg:top-[292px] lg:w-[270px] lg:h-[96px] rounded-[4px] border px-3.5 py-3 flex flex-col justify-between"
+            className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[96px] rounded-[4px] border px-3.5 py-3 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
           >
             <div className="flex items-center justify-between gap-1" role="group" aria-label="切换最近 5 次跑步记录">
               {recentRuns.map((run) => {
@@ -758,10 +767,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('run'),
             }}
-            className="lg:absolute lg:left-[308px] lg:top-[410px] lg:w-[736px] lg:h-[176px] rounded-[4px] border overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] rounded-[4px] border overflow-hidden grid grid-cols-1 sm:grid-cols-12"
           >
             {/* Left Half: Latest Single Run Minimalist Street Map + Oversized DINish Metric (1:1 Dribbble replica) */}
-            <div className="lg:col-span-6 relative isolate z-0 min-h-[190px] lg:min-h-0">
+            <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[182px] sm:max-[1099px]:min-h-[176px]">
               <div className="absolute inset-0 z-0 overflow-hidden">
                 <RealStreetMap
                   runs={displayRun ? [displayRun] : []}
@@ -773,7 +782,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   dragEnabled={false}
                   showZoomControl={false}
                   showAttribution={false}
-                  leftPaddingPx={136}
+                  leftPaddingPx={isCompactViewport ? 116 : 136}
                   bottomPaddingPx={22}
                 />
               </div>
@@ -845,9 +854,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               </div>
             </div>
 
-            {/* Right Half: Perforated Vertical Periwinkle Seam + Corridor Chips + Search/Replay Lockup */}
+            {/* Right Half: Perforated Vertical Periwinkle Seam + Corridor Chips + Search Box */}
             <div
-              className="lg:col-span-6 p-3.5 sm:p-4 border-t lg:border-t-0 lg:border-l border-dashed flex flex-col justify-between gap-2.5"
+              className="sm:col-span-6 p-3.5 sm:p-4 border-t sm:border-t-0 sm:border-l border-dashed flex flex-col justify-between gap-2.5"
               style={{ borderColor: 'var(--iris)' }}
             >
               {/* 4 Stacked Corridor / City Filter Tags (echoing the 4 prompt chips in Dribbble!) */}
@@ -924,7 +933,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('ticket'),
             }}
-            className="lg:absolute lg:left-[608px] lg:top-[600px] lg:w-[322px] lg:h-[136px] h-[142px] rounded-[2px] overflow-hidden relative flex flex-col justify-between group"
+            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[142px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between group"
           >
             {/* Full-bleed accessible button to export PB Ticket PNG without cluttering visual layout */}
             <button

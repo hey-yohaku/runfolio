@@ -100,10 +100,15 @@ export function RealStreetMap({
     focusLayerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    const timer = window.setTimeout(() => map.invalidateSize(), 120);
+    const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    ro.observe(el);
 
     return () => {
       window.clearTimeout(timer);
+      ro.disconnect();
       replayTrailRef.current = null;
       replayMarkerRef.current = null;
       tileLayerRef.current = null;
