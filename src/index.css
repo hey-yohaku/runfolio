@@ -270,7 +270,11 @@
 }
 
 [data-theme="dark"] .hero-photo-film {
-  filter: grayscale(1) contrast(1.1) brightness(0.92);
+  filter: grayscale(1) contrast(1.08) brightness(0.92);
+}
+
+[data-theme="dark"] .hero-print-frame {
+  filter: brightness(0.92);
 }
 
 /* Figma-style 6-layer optical Progressive Blur (渐进式背景模糊 · 全画幅底缘过渡) */

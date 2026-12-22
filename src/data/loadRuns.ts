@@ -1,5 +1,4 @@
 import type { LatLngPoint, RunActivity, RunsDataset } from '../types/run';
-import { createMockDataset } from './mockRuns';
 
 interface GarminActivityRecord {
   id: string;
@@ -109,5 +108,6 @@ export async function loadRunsDataset(): Promise<RunsDataset> {
     // Fallback to mock archive when no synced data exists yet
   }
 
+  const { createMockDataset } = await import('./mockRuns');
   return createMockDataset();
 }

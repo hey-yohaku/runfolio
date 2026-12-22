@@ -42,9 +42,11 @@ const ITEMS: IdentityItem[] = [
   },
 ];
 
-interface BracketRect {
+interface BracketMetrics {
   left: number;
-  width: number;
+  right: number;
+  rightInset: number;
+  centerX: number;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -73,14 +75,19 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * Interactive identity micro-card inspired by substring-highlight contact cards:
- * hovering/focusing each icon highlights the matching slice of `gavin@atgavin.cv`
- * in Periwinkle Iris and glides a crisp dashed architectural bracket + caption beneath it.
+ * Interactive identity micro-card: hovering/focusing each icon highlights the matching
+ * slice of `gavin@atgavin.cv` in Periwinkle Iris and glides a GPU-composited dashed
+ * architectural bracket (`transform` + `clip-path`, zero layout reflow) beneath it.
  */
 export function IdentityHighlightCard() {
   const [activeKey, setActiveKey] = useState<IdentityKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<IdentityKey | null>(null);
-  const [bracket, setBracket] = useState<BracketRect>({ left: 0, width: 0 });
+  const [bracket, setBracket] = useState<BracketMetrics>({
+    left: 0,
+    right: 0,
+    rightInset: 0,
+    centerX: 0,
+  });
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const textWrapRef = useRef<HTMLDivElement | null>(null);
@@ -97,18 +104,30 @@ export function IdentityHighlightCard() {
     const domainEl = domainRef.current;
     if (!wrap || !nameEl || !atEl || !domainEl) return;
 
+    const totalW = wrap.offsetWidth;
+    let left = 0;
+    let right = totalW;
+
     if (key === 'name') {
-      setBracket({ left: nameEl.offsetLeft, width: nameEl.offsetWidth });
+      left = nameEl.offsetLeft;
+      right = nameEl.offsetLeft + nameEl.offsetWidth;
     } else if (key === 'website') {
-      setBracket({ left: domainEl.offsetLeft, width: domainEl.offsetWidth });
+      left = domainEl.offsetLeft;
+      right = domainEl.offsetLeft + domainEl.offsetWidth;
     } else if (key === 'email') {
-      setBracket({ left: 0, width: wrap.offsetWidth });
+      left = 0;
+      right = totalW;
     } else if (key === 'github') {
-      setBracket({
-        left: atEl.offsetLeft,
-        width: domainEl.offsetLeft + domainEl.offsetWidth - atEl.offsetLeft,
-      });
+      left = atEl.offsetLeft;
+      right = domainEl.offsetLeft + domainEl.offsetWidth;
     }
+
+    setBracket({
+      left,
+      right,
+      rightInset: Math.max(0, totalW - right),
+      centerX: (left + right) / 2,
+    });
   }, []);
 
   useLayoutEffect(() => {
@@ -188,7 +207,6 @@ export function IdentityHighlightCard() {
   const activeItem = ITEMS.find((i) => i.key === activeKey);
   const captionText =
     activeKey && copiedKey === activeKey ? 'Copied!' : activeItem?.label ?? '';
-  const safeWidth = Math.max(bracket.width, 16);
 
   const renderIcon = (key: IdentityKey) => {
     const cls = 'w-3.5 h-3.5';
@@ -210,7 +228,7 @@ export function IdentityHighlightCard() {
       className="w-full h-full px-3.5 pt-3 pb-2 max-[1099px]:py-3.5 flex flex-col items-center justify-between"
       onMouseLeave={() => setActiveKey(null)}
     >
-      {/* Unified Identity String + Gliding Retina Dashed Bracket & Caption */}
+      {/* Unified Identity String + GPU-Composited Dashed Architectural Bracket & Caption */}
       <div className="flex flex-col items-center justify-center w-full">
         <div
           ref={textWrapRef}
@@ -238,44 +256,43 @@ export function IdentityHighlightCard() {
             {IDENTITY_DOMAIN}
           </span>
 
-          {/* Dynamic Retina SVG Architectural Bracket anchored directly under active slice */}
+          {/* GPU-only bracket layer: transform ticks + clip-path dashed rule + transform caption */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-[calc(100%+3px)] left-0 flex flex-col items-center transition-[transform,width,opacity] duration-200 ease-[var(--ease-out)]"
-            style={{
-              transform: `translate3d(${bracket.left}px, 0, 0)`,
-              width: `${safeWidth}px`,
-              opacity: activeKey ? 1 : 0,
-            }}
+            className="pointer-events-none absolute top-[calc(100%+3px)] inset-x-0 h-[18px] transition-opacity duration-150 ease-[var(--ease-out)]"
+            style={{ opacity: activeKey ? 1 : 0 }}
           >
-            <svg
-              width={safeWidth}
-              height={6}
-              viewBox={`0 0 ${safeWidth} 6`}
-              className="block w-full h-[6px] overflow-visible"
-            >
-              <line x1="0.5" y1="0" x2="0.5" y2="5.5" stroke="var(--line-strong)" strokeWidth="1" />
-              <line
-                x1={safeWidth - 0.5}
-                y1="0"
-                x2={safeWidth - 0.5}
-                y2="5.5"
-                stroke="var(--line-strong)"
-                strokeWidth="1"
-              />
-              <line
-                x1="1"
-                y1="5.5"
-                x2={safeWidth - 1}
-                y2="5.5"
-                stroke="var(--line-strong)"
-                strokeWidth="1"
-                strokeDasharray="3 2.5"
-              />
-            </svg>
+            {/* Left vertical corner tick */}
             <span
-              className="mt-0.5 font-din text-[11px] font-medium leading-none whitespace-nowrap"
-              style={{ color: copiedKey === activeKey ? 'var(--iris)' : 'var(--ink-secondary)' }}
+              className="absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
+              style={{
+                backgroundColor: 'var(--line-strong)',
+                transform: `translate3d(${bracket.left}px, 0, 0)`,
+              }}
+            />
+            {/* Right vertical corner tick */}
+            <span
+              className="absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
+              style={{
+                backgroundColor: 'var(--line-strong)',
+                transform: `translate3d(${Math.max(bracket.left, bracket.right - 1)}px, 0, 0)`,
+              }}
+            />
+            {/* Full-width crisp dashed rule masked via GPU clip-path (zero layout reflow, zero dash stretch) */}
+            <span
+              className="absolute top-[4.5px] inset-x-0 h-0 border-b border-dashed transition-[clip-path] duration-200 ease-[var(--ease-out)]"
+              style={{
+                borderColor: 'var(--line-strong)',
+                clipPath: `inset(0 ${bracket.rightInset}px 0 ${bracket.left}px)`,
+              }}
+            />
+            {/* Caption smoothly centered beneath active slice */}
+            <span
+              className="absolute top-[7px] left-0 font-din text-[11px] font-medium leading-none whitespace-nowrap transition-[transform,color] duration-200 ease-[var(--ease-out)]"
+              style={{
+                color: copiedKey === activeKey ? 'var(--iris)' : 'var(--ink-secondary)',
+                transform: `translate3d(${bracket.centerX}px, 0, 0) translateX(-50%)`,
+              }}
             >
               {captionText}
             </span>

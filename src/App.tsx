@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RunActivity, RunsDataset, ThemeMode } from './types/run';
 import { loadRunsDataset } from './data/loadRuns';
-import { createMockDataset } from './data/mockRuns';
 import {
   computeMarathonPb,
   computeSeasonStats,
@@ -9,6 +8,15 @@ import {
 } from './utils/storyInsights';
 import { MotionBentoStage } from './components/MotionBentoStage';
 import { CircuitLogSection } from './components/CircuitLogSection';
+
+const EMPTY_DATASET: RunsDataset = {
+  version: 2,
+  athlete: 'Gavin',
+  city: '',
+  updatedAt: '',
+  source: 'garmin',
+  runs: [],
+};
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
@@ -18,7 +26,8 @@ function getInitialTheme(): ThemeMode {
 }
 
 export function App() {
-  const [dataset, setDataset] = useState<RunsDataset>(() => createMockDataset());
+  const [dataset, setDataset] = useState<RunsDataset>(EMPTY_DATASET);
+  const [isLoading, setIsLoading] = useState(true);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [focusedRun, setFocusedRun] = useState<RunActivity | null>(null);
@@ -41,6 +50,7 @@ export function App() {
     loadRunsDataset().then((loaded) => {
       if (!active) return;
       setDataset(loaded);
+      setIsLoading(false);
       const yrs = extractAvailableYears(loaded.runs);
       if (yrs.length > 0) {
         setSelectedYear((prev) => (prev === 'ALL' || yrs.includes(prev) ? prev : yrs[0]));
@@ -99,6 +109,7 @@ export function App() {
           stats={stats}
           marathonPb={marathonPb}
           focusedRun={focusedRun}
+          isLoading={isLoading}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onSelectRecentRun={handleSelectRecentRun}

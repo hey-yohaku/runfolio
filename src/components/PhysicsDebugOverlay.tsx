@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import type { PhysicsFrame } from '../physics/stagePhysics';
+import type { ThemeMode } from '../types/run';
 
 export interface PhysicsDebugOverlayHandle {
   drawFrame: (frame: PhysicsFrame | null) => void;
@@ -8,30 +9,21 @@ export interface PhysicsDebugOverlayHandle {
 interface PhysicsDebugOverlayProps {
   width: number;
   height: number;
+  theme: ThemeMode;
   visible?: boolean;
 }
 
-const PHASES: { id: PhysicsFrame['phase']; label: string }[] = [
-  { id: 'burst', label: 'Burst' },
-  { id: 'drop', label: 'Drop' },
-  { id: 'empty', label: 'Empty' },
-  { id: 'flyin', label: 'Fly-in' },
-  { id: 'rest', label: 'Rest' },
-];
-
 /**
- * Live 2D Box2D wireframe & kinetic energy telemetry overlay inspired by
- * Motion®'s "Built on Real Physics" debug render.
+ * Live 2D Box2D wireframe & collision impulse overlay shown during CLICK · MOTION
+ * burst/drop phases and cleanly hidden during fly-in restore.
  * Imperatively updated via ref so 120Hz physics triggers zero React re-renders.
  */
 export const PhysicsDebugOverlay = forwardRef<
   PhysicsDebugOverlayHandle,
   PhysicsDebugOverlayProps
->(function PhysicsDebugOverlay({ width, height, visible = true }, ref) {
+>(function PhysicsDebugOverlay({ width, height, theme, visible = true }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastFrameRef = useRef<PhysicsFrame | null>(null);
-  const phaseRefs = useRef<Record<string, HTMLSpanElement | null>>({});
-  const phaseGlyphRefs = useRef<Record<string, HTMLSpanElement | null>>({});
 
   const paint = useCallback(
     (frame: PhysicsFrame | null) => {
@@ -50,11 +42,15 @@ export const PhysicsDebugOverlay = forwardRef<
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      const isDark = theme === 'dark';
+      const irisSolid = isDark ? '#7c85f2' : '#525bce';
+      const irisRgb = isDark ? '124, 133, 242' : '82, 91, 206';
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
       // Subtle 28px engineering graph paper grid
-      ctx.strokeStyle = 'rgba(82, 91, 206, 0.14)';
+      ctx.strokeStyle = `rgba(${irisRgb}, ${isDark ? 0.16 : 0.12})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = 0; x <= width; x += 28) {
@@ -67,25 +63,11 @@ export const PhysicsDebugOverlay = forwardRef<
       }
       ctx.stroke();
 
-      const currentPhase = frame?.phase ?? 'rest';
-      for (const p of PHASES) {
-        const active = currentPhase === p.id;
-        const el = phaseRefs.current[p.id];
-        if (el) {
-          el.style.color = active ? 'var(--iris)' : 'var(--ink-muted)';
-          el.style.fontWeight = active ? '700' : '400';
-        }
-        const glyph = phaseGlyphRefs.current[p.id];
-        if (glyph) {
-          glyph.textContent = active ? '◆' : '◇';
-        }
-      }
-
       if (!frame) return;
 
       // Floor status line at bottom of arena
       ctx.save();
-      ctx.strokeStyle = frame.floorOn ? '#525bce' : 'rgba(239, 68, 68, 0.6)';
+      ctx.strokeStyle = frame.floorOn ? irisSolid : 'rgba(239, 68, 68, 0.65)';
       ctx.lineWidth = 2;
       if (!frame.floorOn) ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -98,7 +80,9 @@ export const PhysicsDebugOverlay = forwardRef<
       for (const b of frame.bodies) {
         ctx.save();
         ctx.strokeStyle =
-          b.state === 'locked' ? 'rgba(82, 91, 206, 0.85)' : 'rgba(82, 91, 206, 0.35)';
+          b.state === 'locked'
+            ? `rgba(${irisRgb}, 0.85)`
+            : `rgba(${irisRgb}, 0.36)`;
         ctx.lineWidth = b.state === 'locked' ? 1.5 : 1;
         if (b.state !== 'locked') ctx.setLineDash([4, 4]);
         ctx.strokeRect(
@@ -116,9 +100,9 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.rotate(b.angle);
         ctx.fillStyle =
           b.state === 'locked'
-            ? 'rgba(82, 91, 206, 0.08)'
-            : 'rgba(82, 91, 206, 0.14)';
-        ctx.strokeStyle = '#525bce';
+            ? `rgba(${irisRgb}, 0.08)`
+            : `rgba(${irisRgb}, 0.14)`;
+        ctx.strokeStyle = irisSolid;
         ctx.lineWidth = 1.5;
         ctx.fillRect(-b.width / 2, -b.height / 2, b.width, b.height);
         ctx.strokeRect(-b.width / 2, -b.height / 2, b.width, b.height);
@@ -130,7 +114,7 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.lineTo(0, 6);
         ctx.stroke();
 
-        ctx.fillStyle = '#525bce';
+        ctx.fillStyle = irisSolid;
         ctx.font = '600 11px "DINish", monospace';
         ctx.fillText(
           `${b.label.toUpperCase()} · ${b.speedPx} px/s`,
@@ -144,13 +128,13 @@ export const PhysicsDebugOverlay = forwardRef<
           const ex = b.x + b.vx * scale;
           const ey = b.y + b.vy * scale;
           ctx.save();
-          ctx.strokeStyle = '#e11d48';
+          ctx.strokeStyle = isDark ? '#fb7185' : '#e11d48';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(b.x, b.y);
           ctx.lineTo(ex, ey);
           ctx.stroke();
-          ctx.fillStyle = '#e11d48';
+          ctx.fillStyle = isDark ? '#fb7185' : '#e11d48';
           ctx.beginPath();
           ctx.arc(ex, ey, 3, 0, Math.PI * 2);
           ctx.fill();
@@ -161,19 +145,20 @@ export const PhysicsDebugOverlay = forwardRef<
       for (const imp of frame.impulses) {
         const alpha = Math.max(0, 1 - imp.age / 0.55);
         const radius = 8 + Math.min(26, imp.magnitude * 0.45) + imp.age * 24;
+        const impRgb = isDark ? '251, 113, 133' : '225, 29, 72';
         ctx.save();
-        ctx.strokeStyle = `rgba(225, 29, 72, ${alpha.toFixed(2)})`;
+        ctx.strokeStyle = `rgba(${impRgb}, ${alpha.toFixed(2)})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(imp.x, imp.y, radius, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = `rgba(225, 29, 72, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(${impRgb}, ${alpha.toFixed(2)})`;
         ctx.font = '600 11px "DINish", monospace';
         ctx.fillText(`${imp.magnitude} N·s`, imp.x + 8, imp.y - 6);
         ctx.restore();
       }
     },
-    [width, height]
+    [width, height, theme]
   );
 
   useImperativeHandle(ref, () => ({ drawFrame: paint }), [paint]);
@@ -188,46 +173,6 @@ export const PhysicsDebugOverlay = forwardRef<
       style={{ opacity: visible ? 1 : 0 }}
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
-
-      {/* Bottom Phase & Easing Timeline Bar */}
-      <div
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[calc(100%-24px)] px-3 py-1.5 rounded-[4px] border flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 sm:gap-3 text-[11px] font-din"
-        style={{
-          backgroundColor: 'var(--surface)',
-          borderColor: 'var(--line-strong)',
-          color: 'var(--ink-secondary)',
-        }}
-      >
-        {PHASES.map((p) => {
-          const active = p.id === 'rest';
-          return (
-            <span
-              key={p.id}
-              ref={(el) => {
-                phaseRefs.current[p.id] = el;
-              }}
-              className="inline-flex items-center gap-1"
-              style={{
-                color: active ? 'var(--iris)' : 'var(--ink-muted)',
-                fontWeight: active ? 700 : 400,
-              }}
-            >
-              <span
-                ref={(el) => {
-                  phaseGlyphRefs.current[p.id] = el;
-                }}
-                aria-hidden="true"
-              >
-                {active ? '◆' : '◇'}
-              </span>
-              <span>{p.label}</span>
-            </span>
-          );
-        })}
-        <span className="hidden sm:inline pl-2 border-l" style={{ borderColor: 'var(--line)', color: 'var(--ink-muted)' }}>
-          Ease out p4 · 700ms
-        </span>
-      </div>
     </div>
   );
 });

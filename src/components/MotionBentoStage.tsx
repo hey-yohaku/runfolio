@@ -46,6 +46,7 @@ interface MotionBentoStageProps {
   stats: SeasonStats;
   marathonPb: MarathonPb | null;
   focusedRun: RunActivity | null;
+  isLoading?: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
@@ -61,14 +62,14 @@ const RUN_TYPE_LABEL: Record<NonNullable<RunActivity['runType']>, string> = {
 };
 
 const PLATE_META: { id: string; label: string }[] = [
-  { id: 'nav', label: 'Nav' },
-  { id: 'promo', label: 'Promo' },
-  { id: 'hill', label: 'Hill' },
+  { id: 'nav', label: 'Card' },
+  { id: 'promo', label: 'Brand' },
+  { id: 'hill', label: 'Climb' },
   { id: 'hero', label: 'Hero' },
-  { id: 'logo', label: 'Logo' },
-  { id: 'dates', label: 'Dates' },
-  { id: 'run', label: 'Run' },
-  { id: 'ticket', label: 'Ticket' },
+  { id: 'logo', label: 'Motion' },
+  { id: 'dates', label: 'Monthly' },
+  { id: 'run', label: 'Route' },
+  { id: 'ticket', label: 'PB' },
 ];
 
 function formatNowClock(d: Date): string {
@@ -87,6 +88,7 @@ export function MotionBentoStage({
   stats,
   marathonPb,
   focusedRun,
+  isLoading = false,
   theme,
   onToggleTheme,
   onSelectRecentRun,
@@ -485,6 +487,7 @@ export function MotionBentoStage({
               ref={debugOverlayRef}
               width={stageSize.width}
               height={stageSize.height}
+              theme={theme}
               visible={showWireframe}
             />
           )}
@@ -617,11 +620,11 @@ export function MotionBentoStage({
           >
             {/* Full-bleed inner poster frame: runner rises cleanly above, Progressive Blur melts directly behind the typography */}
             <div
-              className="relative flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
+              className="hero-print-frame relative flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
               style={{ backgroundColor: '#f3f3f2' }}
             >
               <img
-                src="/images/hero-runner.jpg?v=2"
+                src="/images/hero-runner.jpg?v=3"
                 alt="黑白动感奔跑主视觉"
                 fetchPriority="high"
                 decoding="async"
@@ -678,7 +681,7 @@ export function MotionBentoStage({
                   className="m-0 mt-1 font-din font-bold text-[38px] sm:text-[42px] leading-none tracking-[-0.03em] flex items-baseline gap-1.5"
                   style={{ color: '#111318' }}
                 >
-                  <span>{formatDistance(stats.totalDistanceKm, 1)}</span>
+                  <span>{isLoading ? '—' : formatDistance(stats.totalDistanceKm, 1)}</span>
                   <span className="text-lg font-semibold" style={{ color: '#111318' }}>
                     KM
                   </span>
@@ -897,7 +900,11 @@ export function MotionBentoStage({
                       className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
                       style={{ color: 'var(--ink)' }}
                     >
-                      {displayRun ? formatDistance(displayRun.distanceKm, 1) : formatDistance(stats.totalDistanceKm, 1)}
+                      {isLoading
+                        ? '—'
+                        : displayRun
+                          ? formatDistance(displayRun.distanceKm, 1)
+                          : formatDistance(stats.totalDistanceKm, 1)}
                     </span>
                     <span
                       className="font-din text-xs font-semibold"
