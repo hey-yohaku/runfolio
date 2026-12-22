@@ -95,55 +95,12 @@ const OG_STYLE_OVERRIDE = `<style id="runfolio-og-frame">
   .motion-wave-odd, .motion-wave-even {
     animation: none !important;
   }
-  #runfolio-og-brand {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    pointer-events: none;
-    font-family: "DINish", -apple-system, sans-serif;
-    text-transform: uppercase;
-    color: #111318;
-  }
-  #runfolio-og-brand .og-side {
-    position: absolute;
-    top: 50%;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    white-space: nowrap;
-    writing-mode: vertical-rl;
-  }
-  #runfolio-og-brand .og-left {
-    left: 58px;
-    transform: translateY(-50%) rotate(180deg);
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: 0.26em;
-  }
-  #runfolio-og-brand .og-right {
-    right: 58px;
-    transform: translateY(-50%);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.22em;
-    color: #686e78;
-  }
-  #runfolio-og-brand .og-dot {
-    width: 9px;
-    height: 9px;
-    background: #525bce;
-    flex: none;
-  }
 </style>`
 
-const OG_BRAND_OVERLAY = `<div id="runfolio-og-brand" aria-hidden="true">
-  <span class="og-side og-left"><i class="og-dot"></i>RUNFOLIO — GAVIN RUNNING JOURNAL</span>
-  <span class="og-side og-right">RUN.ATGAVIN.COM · GARMIN · GPS · RUNNING</span>
-</div>
-<script>
+const OG_FIT_SCRIPT = `<script>
   (function () {
-    var MARGIN_X = 156;
-    var MARGIN_Y = 22;
+    var MARGIN_X = 24;
+    var MARGIN_Y = 24;
     function fit() {
       var el = document.querySelector('#motion-stage > div');
       if (!el) return false;
@@ -177,7 +134,7 @@ const server = http.createServer((req, res) => {
     const html = fs
       .readFileSync(target, 'utf8')
       .replace('</head>', `${OG_STYLE_OVERRIDE}\n</head>`)
-      .replace('</body>', `${OG_BRAND_OVERLAY}\n</body>`)
+      .replace('</body>', `${OG_FIT_SCRIPT}\n</body>`)
     res.end(html)
     return
   }
