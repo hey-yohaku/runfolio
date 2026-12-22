@@ -385,7 +385,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             ===================================================================== */}
         <div
           ref={stageRef}
-          className="relative w-full max-w-[460px] sm:max-w-[680px] min-[1100px]:max-w-[1060px] min-[1100px]:w-[1060px] min-[1100px]:h-[740px] grid grid-cols-2 gap-3 sm:gap-3.5 min-[1100px]:block overflow-visible"
+          className="relative w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] max-[1099px]:grid max-[1099px]:grid-cols-2 max-[1099px]:gap-3 sm:max-[1099px]:gap-3.5 min-[1100px]:w-[1060px] min-[1100px]:h-[740px] min-[1100px]:block overflow-visible"
         >
           {/* Optional Live 120Hz Box2D Wireframe & Kinetic Energy Layer */}
           {debugWireframe && (
