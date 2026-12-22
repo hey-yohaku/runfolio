@@ -77,7 +77,9 @@ export function App() {
     return dataset.runs.filter((r) => r.date.startsWith(selectedYear));
   }, [dataset.runs, selectedYear]);
 
-  const chartYear = availableYears[0] ?? '2026';
+  const currentYear = String(new Date().getFullYear());
+  const chartYear =
+    availableYears[0] && availableYears[0] > currentYear ? availableYears[0] : currentYear;
   const chartYearStats = useMemo(() => {
     const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
     return computeSeasonStats(yearRuns);
