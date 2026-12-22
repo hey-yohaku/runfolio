@@ -64,10 +64,8 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
 let datasetPromise: Promise<RunsDataset> | null = null;
 
 async function fetchRunsDataset(): Promise<RunsDataset> {
-  // 生产环境优先读取构建期生成的精简数据，开发环境直接读取完整 activities.json
-  const sources = import.meta.env.DEV
-    ? ['/data/activities.json']
-    : ['/data/activities.slim.json', '/data/activities.json'];
+  // 读取构建期生成的精简数据（dev / build 均会先执行 data:slim）
+  const sources = ['/data/activities.slim.json'];
   for (const url of sources) {
     try {
       const res = await fetch(url);
@@ -93,13 +91,16 @@ async function fetchRunsDataset(): Promise<RunsDataset> {
     }
   }
 
-  console.warn('[data] 未加载到跑步数据，回退到本地示例数据');
-  const { createMockDataset } = await import('./mockRuns');
-  return createMockDataset();
+  if (import.meta.env.DEV) {
+    console.warn('[data] 未加载到跑步数据，开发环境回退到本地示例数据');
+    const { createMockDataset } = await import('./mockRuns');
+    return createMockDataset();
+  }
+  throw new Error('无法加载跑步数据');
 }
 
 /**
- * Loads real Garmin China Personal API synced activities from /data/activities.json
+ * Loads real Garmin China Personal API synced activities from /data/activities.slim.json
  * (the exact format written by scripts/sync-garmin-api.mjs & scripts/import-garmin.mjs),
  * deduplicated as a single in-flight promise so React StrictMode never double-fetches.
  */

@@ -230,19 +230,48 @@ export function buildSplits(route, timestamps, hrs, elevs) {
   return splits
 }
 
-/** 将时间戳/字符串统一为本地时间 YYYY-MM-DDTHH:mm:ss（无时区后缀），避免 toISOString 造成时区偏移 */
-export function formatLocalIso(value) {
-  const pad = (n) => String(n).padStart(2, '0')
-  const fromDate = (d) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-  if (value === undefined || value === null || value === '') return fromDate(new Date())
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? fromDate(new Date()) : fromDate(value)
+const pad2 = (n) => String(n).padStart(2, '0')
+
+function formatDateParts(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
+/**
+ * 解析文件里记录的运动时间，尽量保留“当时的当地时间”：
+ * - 无时区或带显式偏移（如 +08:00）的字符串：保留文件字面上的日期时间（CSV / GPX 本地时间）
+ * - 以 Z 结尾的 UTC 字符串：按运行环境本地时区换算（GPX 常见格式）
+ * - Date 对象：按本地时区换算
+ * 返回 YYYY-MM-DDTHH:mm:ss 或 null（无法解析）
+ */
+export function parseRecordedDateTime(value) {
+  if (value === undefined || value === null || value === '') return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : formatDateParts(value)
   const str = String(value).trim()
-  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(str) && !/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(str)) {
-    return str.replace(' ', 'T').slice(0, 19)
+  const m = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/)
+  if (m) {
+    if (/z$/i.test(str)) {
+      const d = new Date(str)
+      return Number.isNaN(d.getTime()) ? null : formatDateParts(d)
+    }
+    return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}T${pad2(m[4] ?? '0')}:${pad2(m[5] ?? '0')}:${pad2(m[6] ?? '0')}`
   }
   const d = new Date(str)
-  return Number.isNaN(d.getTime()) ? fromDate(new Date()) : fromDate(d)
+  return Number.isNaN(d.getTime()) ? null : formatDateParts(d)
+}
+
+/** 将时间戳/字符串统一为本地时间 YYYY-MM-DDTHH:mm:ss（无时区后缀） */
+export function formatLocalIso(value) {
+  return parseRecordedDateTime(value) ?? formatDateParts(new Date())
+}
+
+/**
+ * FIT 的 local_timestamp 字段把“当地时间”按 UTC 纪元编码，
+ * fit-file-parser 转成 Date 后需用 UTC getters 读回文件里记录的当地时间。
+ */
+export function formatUtcWallClock(value) {
+  const d = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(d.getTime())) return formatLocalIso(value)
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`
 }
 
 /** 将每公里爬升按比例归一到 Garmin 统计的总爬升，避免分段累加虚高 */
@@ -331,13 +360,13 @@ export function parseFitData(buffer) {
     parser.parse(buffer, (err, data) => {
       if (err) return reject(err)
       const sessions = data.sessions || []
-      resolve({ session: sessions[0] || {}, records: data.records || [] })
+      resolve({ session: sessions[0] || {}, activity: data.activity || {}, records: data.records || [] })
     })
   })
 }
 
 export async function parseFitBuffer(buffer, fileName) {
-  const { session: s, records } = await parseFitData(buffer)
+  const { session: s, activity, records } = await parseFitData(buffer)
   const route = []
   const timestamps = []
   const hrs = []
@@ -350,7 +379,10 @@ export async function parseFitBuffer(buffer, fileName) {
       elevs.push(Number(rec.enhanced_altitude ?? rec.altitude ?? 0))
     }
   }
-  const date = formatLocalIso(s.start_time || new Date())
+  const fitLocalTimestamp = activity?.local_timestamp || s.local_timestamp
+  const date = fitLocalTimestamp
+    ? formatUtcWallClock(fitLocalTimestamp)
+    : formatLocalIso(s.start_time || new Date())
   const distanceKm = (s.total_distance || 0) / 1000
   return {
     id: `fit-${path.basename(fileName)}`,

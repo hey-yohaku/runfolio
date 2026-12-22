@@ -39,7 +39,7 @@ import {
 } from './garmin-common.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const OUT = path.resolve(__dirname, '../public/data/activities.json')
+const OUT = path.resolve(__dirname, '../data/activities.json')
 const REGION = (process.env.GARMIN_REGION || '').toLowerCase()
 const DEFAULT_BASE_URL = REGION === 'cn' ? 'https://personal.connectapi.garmin.cn' : 'https://personal.connectapi.garmin.com'
 const BASE_URL = (process.env.GARMIN_PERSONAL_API_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '')
@@ -438,6 +438,16 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
   return finalize(raw)
 }
 
+/** 示例 mock 数据判定：保留 Garmin 同步与本地导入的 GPX / CSV / FIT 活动 */
+export function isMockActivity(a) {
+  return (
+    !a ||
+    a.source === 'mock' ||
+    /^(act|mock)-/.test(String(a.id)) ||
+    /^\d{4}-\d{3}$/.test(String(a.id))
+  )
+}
+
 /* ---------------- main ---------------- */
 async function main() {
   const args = parseArgs(process.argv.slice(2))
@@ -480,14 +490,8 @@ async function main() {
       existing = []
     }
   }
-  // 只移除示例 mock 数据，保留 Garmin 同步活动与本地导入的 GPX / CSV / FIT 活动
-  const isMock = (a) =>
-    !a ||
-    a.source === 'mock' ||
-    /^(act|mock)-/.test(String(a.id)) ||
-    /^\d{4}-\d{3}$/.test(String(a.id))
-  const hadMock = existing.some(isMock)
-  const byId = new Map(existing.filter((a) => a && !isMock(a)).map((a) => [a.id, a]))
+  const hadMock = existing.some(isMockActivity)
+  const byId = new Map(existing.filter((a) => a && !isMockActivity(a)).map((a) => [a.id, a]))
 
   let skipped = 0
   const toSync = []

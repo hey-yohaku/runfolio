@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const execFileAsync = promisify(execFile)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DIST_DIR = path.join(ROOT, 'dist')
+const DIST_DIR = path.resolve(ROOT, process.env.OG_DIST_DIR || 'dist')
 const OUT_PNG = path.join(ROOT, 'public/og.png')
 
 const CHROME_CANDIDATES = [
@@ -80,7 +80,7 @@ const OG_STYLE_OVERRIDE = `<style id="runfolio-og-frame">
     top: 50% !important;
     margin: 0 !important;
     flex-shrink: 0 !important;
-    transform: translate(-50%, -50%) scale(0.785) !important;
+    transform: translate(-50%, -50%) scale(var(--og-scale, 0.785)) !important;
     transform-origin: center center !important;
   }
   .motion-wave-odd, .motion-wave-even {
@@ -130,7 +130,28 @@ const OG_STYLE_OVERRIDE = `<style id="runfolio-og-frame">
 const OG_BRAND_OVERLAY = `<div id="runfolio-og-brand" aria-hidden="true">
   <span class="og-side og-left"><i class="og-dot"></i>RUNFOLIO — GAVIN RUNNING JOURNAL</span>
   <span class="og-side og-right">RUN.ATGAVIN.COM · GARMIN · GPS · RUNNING</span>
-</div>`
+</div>
+<script>
+  (function () {
+    var MARGIN_X = 156;
+    var MARGIN_Y = 22;
+    function fit() {
+      var el = document.querySelector('#motion-stage > div');
+      if (!el) return false;
+      var w = el.offsetWidth;
+      var h = el.offsetHeight;
+      if (!w || !h) return false;
+      var scale = Math.min((1200 - MARGIN_X * 2) / w, (630 - MARGIN_Y * 2) / h);
+      el.style.setProperty('--og-scale', scale.toFixed(4));
+      return true;
+    }
+    var timer = window.setInterval(function () {
+      if (fit()) window.clearInterval(timer);
+    }, 50);
+    window.addEventListener('load', fit);
+    window.addEventListener('resize', fit);
+  })();
+</script>`
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0]

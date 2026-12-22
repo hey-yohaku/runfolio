@@ -28,6 +28,7 @@ function getInitialTheme(): ThemeMode {
 export function App() {
   const [dataset, setDataset] = useState<RunsDataset>(EMPTY_DATASET);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [focusedRun, setFocusedRun] = useState<RunActivity | null>(null);
@@ -58,7 +59,10 @@ export function App() {
         }
       })
       .catch(() => {
-        if (active) setIsLoading(false);
+        if (active) {
+          setLoadError(true);
+          setIsLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -124,12 +128,23 @@ export function App() {
           onSelectRecentRun={handleSelectRecentRun}
         />
 
+        {loadError && (
+          <div
+            role="alert"
+            className="mx-auto w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] min-[1100px]:max-w-[1060px] px-4 sm:px-6 pb-2 text-xs font-cjk"
+            style={{ color: 'var(--ink-muted)' }}
+          >
+            跑步数据加载失败，请稍后刷新页面。
+          </div>
+        )}
+
         <CircuitLogSection
           years={availableYears}
           selectedYear={selectedYear}
           onYearChange={handleYearChange}
           runs={filteredRuns}
           isLoading={isLoading}
+          isDemo={dataset.source === 'mock'}
         />
       </main>
 

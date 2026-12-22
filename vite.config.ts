@@ -21,7 +21,7 @@ function seoSnapshotPlugin(): Plugin {
   return {
     name: 'runfolio-seo-snapshot',
     transformIndexHtml(html) {
-      const dataPath = path.resolve(process.cwd(), 'public/data/activities.json');
+      const dataPath = path.resolve(process.cwd(), 'data/activities.json');
       if (!fs.existsSync(dataPath)) return html;
       try {
         const raw = JSON.parse(fs.readFileSync(dataPath, 'utf8')) as Array<{

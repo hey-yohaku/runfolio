@@ -30,7 +30,7 @@
 /sitemap.xml
   Cache-Control: public, max-age=3600
 
-/data/activities.json
+/data/activities.slim.json
   Cache-Control: public, max-age=300, must-revalidate
 
 /index.html

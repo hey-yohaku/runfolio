@@ -3,11 +3,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { XMLParser } from 'fast-xml-parser'
 import { parse as parseCsv } from 'csv-parse/sync'
-import { buildSplits, computeElevationGain, finalize, formatLocalIso, haversine, inferType, parseFitBuffer, writeJsonAtomic } from './garmin-common.mjs'
+import { buildSplits, computeElevationGain, finalize, formatLocalIso, haversine, inferType, parseFitBuffer, parseRecordedDateTime, writeJsonAtomic } from './garmin-common.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const RAW_DIR = path.resolve(__dirname, '../data/raw')
-const OUT = path.resolve(__dirname, '../public/data/activities.json')
+const OUT = path.resolve(__dirname, '../data/activities.json')
 
 /* ---------------- GPX ---------------- */
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' })
@@ -97,11 +97,11 @@ function parseGarminCsv(content, fileName) {
     const cadence = parseFloat(find('Avg Run Cadence', 'Cadence', '平均步频')) || 0
     const elev = parseFloat(find('Total Ascent', 'Elevation Gain', '累计爬升')) || 0
     const calories = parseFloat(find('Calories', '卡路里')) || 0
-    const parsedDate = new Date(dateStr)
-    if (Number.isNaN(parsedDate.getTime())) continue
+    const recordedDate = parseRecordedDateTime(dateStr)
+    if (!recordedDate) continue
     out.push({
       id: `csv-${path.basename(fileName)}-${dateStr}`,
-      date: formatLocalIso(parsedDate),
+      date: recordedDate,
       name: title,
       type: inferType(title, distanceKm),
       city: '未知',

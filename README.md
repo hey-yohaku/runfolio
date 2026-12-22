@@ -10,7 +10,7 @@
   - **单次轨迹票券联动 + 年度月跑量柱状图**：左侧渐进式模糊街道地图与右侧最近 5 次跑步日历隔着 45° V 型票口虚线一体联动；上方 12 个月柱状图纯 GPU `scaleY` 驱动。
   - **全马 PB 真实 GPS 票根**：正北朝上渲染真实全马 PB 赛道 GPS 轨迹，呈现完赛成绩、配速与心率记录。
 - **Garmin Connect 中国区 Personal API 自动同步**（[scripts/sync-garmin-api.mjs](scripts/sync-garmin-api.mjs)）：
-  - 直接通过 `personal.connectapi.garmin.cn` 拉取全部跑步活动与原始 FIT（ZIP），解析 GPS 轨迹、逐公里分段、心率区间，增量原子写入 `public/data/activities.json`。
+  - 直接通过 `personal.connectapi.garmin.cn` 拉取全部跑步活动与原始 FIT（ZIP），解析 GPS 轨迹、逐公里分段、心率区间，增量原子写入 `data/activities.json`。
   - 同时保留本地 `.fit / .gpx / .csv` 离线导入工具（[scripts/import-garmin.mjs](scripts/import-garmin.mjs)）。
 - **自托管字体与明暗双主题**：
   - 中性灰阶配色同步 [hey-yohaku/runner-log](https://github.com/hey-yohaku/runner-log)（浅色 `#f5f5f4` / 深色 `#090a0c`），搭配 Periwinkle 紫主题色（`#525bce` / `#7c85f2`）。

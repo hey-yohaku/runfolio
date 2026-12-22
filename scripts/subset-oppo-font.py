@@ -23,7 +23,7 @@ except ImportError:
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / 'src/index.css'
 FONT_DIR = ROOT / 'public/fonts/oppo-sans'
-DATA_PATH = ROOT / 'public/data/activities.json'
+DATA_PATH = ROOT / 'data/activities.json'
 DEFAULT_TTF = os.path.expanduser('~/Library/Fonts/OPPO Sans 4.0.ttf')
 
 def main():

@@ -17,6 +17,7 @@ interface CircuitLogSectionProps {
   onYearChange: (year: string) => void;
   runs: RunActivity[];
   isLoading?: boolean;
+  isDemo?: boolean;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
@@ -52,6 +53,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   onYearChange,
   runs,
   isLoading = false,
+  isDemo = false,
 }: CircuitLogSectionProps) {
   const [visibleCount, setVisibleCount] = useState(12);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -205,6 +207,14 @@ export const CircuitLogSection = memo(function CircuitLogSection({
             <span className="text-xs font-cjk" style={{ color: 'var(--ink-muted)' }}>
               <span className="font-din">{sortedRuns.length}</span> 条记录
             </span>
+            {isDemo && (
+              <span
+                className="text-[11px] font-cjk px-1.5 py-0.5 rounded-[3px]"
+                style={{ backgroundColor: 'var(--iris-soft)', color: 'var(--iris)' }}
+              >
+                示例数据
+              </span>
+            )}
           </div>
 
           {/* Compact Year Dropdown: menu width matches trigger width exactly */}

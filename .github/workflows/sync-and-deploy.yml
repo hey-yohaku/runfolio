@@ -71,7 +71,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/activities.json
+          git add data/activities.json
           if git diff --cached --quiet; then
             echo "数据无变化，跳过提交"
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -84,7 +84,13 @@ jobs:
 
       - name: Build
         if: github.event_name != 'schedule' || steps.commit.outputs.changed == 'true'
-        run: npm run build:vite && npm run og:generate && npm run sitemap:update && npm run build
+        run: |
+          npm run build
+          OUT=".cloudflare/output/v1/workers/default/assets"
+          OG_DIST_DIR="$OUT" npm run og:generate
+          npm run sitemap:update
+          cp public/og.png "$OUT/og.png"
+          cp public/sitemap.xml "$OUT/sitemap.xml"
 
       - name: Deploy to Cloudflare
         id: deploy

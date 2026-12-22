@@ -11,9 +11,12 @@ import {
   computeElevationGain,
   finalize,
   formatLocalIso,
+  formatUtcWallClock,
+  parseRecordedDateTime,
   writeJsonAtomic,
 } from './garmin-common.mjs'
-import { computeHrZones, computeHrReserveFloors, extractZoneThresholds, fetchGarminHrZoneConfig } from './sync-garmin-api.mjs'
+import { computeHrZones, computeHrReserveFloors, extractZoneThresholds, fetchGarminHrZoneConfig, isMockActivity } from './sync-garmin-api.mjs'
+import { buildSlimActivities } from './build-runtime-data.mjs'
 
 test('extractCityFromLocation 从 Garmin locationName 提取城市', () => {
   assert.equal(extractCityFromLocation('运城市'), '运城')
@@ -213,11 +216,52 @@ test('writeJsonAtomic 原子写入 JSON 文件', () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('formatLocalIso 统一为本地时间字符串并避免时区偏移', () => {
+test('本地导入时间以文件记录为准并避免时区偏移', () => {
   assert.equal(formatLocalIso('2026-12-22 09:38:48'), '2026-12-22T09:38:48')
   assert.equal(formatLocalIso('2026-12-22T09:38:48'), '2026-12-22T09:38:48')
+  // 带显式时区偏移的文件时间保留字面当地时间
+  assert.equal(formatLocalIso('2026-12-22T09:38:48+08:00'), '2026-12-22T09:38:48')
+  assert.equal(parseRecordedDateTime('2026/12/22 9:38'), '2026-12-22T09:38:00')
   const local = new Date(2026, 11, 22, 9, 38, 48)
   assert.equal(formatLocalIso(local), '2026-12-22T09:38:48')
   assert.equal(formatLocalIso(local.toISOString()), '2026-12-22T09:38:48')
   assert.match(formatLocalIso('2026-12-22T01:38:48Z'), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+  // FIT local_timestamp：UTC getters 读回当地时间
+  assert.equal(formatUtcWallClock(new Date(Date.UTC(2026, 11, 22, 9, 38, 48))), '2026-12-22T09:38:48')
+})
+
+test('isMockActivity 只移除示例数据，保留本地导入活动', () => {
+  assert.equal(isMockActivity({ id: '2026-001', source: 'mock' }), true)
+  assert.equal(isMockActivity({ id: 'act-123' }), true)
+  assert.equal(isMockActivity({ id: 'mock-1' }), true)
+  assert.equal(isMockActivity({ id: 'garmin-123' }), false)
+  assert.equal(isMockActivity({ id: 'gpx-run.gpx' }), false)
+  assert.equal(isMockActivity({ id: 'csv-export-2026-12-22' }), false)
+  assert.equal(isMockActivity({ id: 'fit-run.fit' }), false)
+})
+
+test('buildSlimActivities 精简运行时字段并保留轨迹与配速', () => {
+  const out = buildSlimActivities([
+    {
+      id: 'garmin-1',
+      date: '2026-01-02T09:00:00',
+      name: '晨跑',
+      distanceKm: 10,
+      route: [
+        [38.123456, 112.123456],
+        [38.2, 112.2],
+      ],
+      splits: [{ km: 1, paceSec: 300, hr: 150, elevM: 5 }],
+      hrZones: [1, 2, 3, 4, 5],
+      note: '状态不错',
+      source: 'garmin',
+    },
+    { id: 'garmin-2', date: '2026-01-03T09:00:00', distanceKm: 0 },
+  ])
+  assert.equal(out.length, 1)
+  assert.equal(out[0].route[0][0], 38.1235)
+  assert.equal(out[0].route[0][1], 112.1235)
+  assert.deepEqual(out[0].splits, [300])
+  assert.equal(out[0].hrZones, undefined)
+  assert.equal(out[0].note, '状态不错')
 })
