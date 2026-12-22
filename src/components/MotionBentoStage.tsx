@@ -801,7 +801,7 @@ export function MotionBentoStage({
             style={{
               filter:
                 theme === 'light'
-                  ? 'drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
+                  ? 'drop-shadow(0 0 1px rgba(212, 212, 216, 0.9)) drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
                   : 'drop-shadow(0 0 1px rgba(35, 39, 48, 0.95))',
             }}
             className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
@@ -809,11 +809,17 @@ export function MotionBentoStage({
             <div
               style={{
                 backgroundColor: 'var(--surface)',
-                borderColor: 'var(--line)',
               }}
-              className="plate-ticket-notch relative w-full h-full rounded-[4px] border sm:border-0 overflow-hidden grid grid-cols-1 sm:grid-cols-12"
+              className="plate-ticket-notch relative w-full h-full rounded-[4px] border-0 overflow-hidden grid grid-cols-1 sm:grid-cols-12"
             >
-              {/* Tip-to-tip Vertical Perforated Periwinkle Tear Seam connecting top & bottom V-notches */}
+              {/* Mobile (<640px): Tip-to-tip Horizontal Perforated Periwinkle Tear Seam connecting left & right V-notches */}
+              <div
+                className="sm:hidden pointer-events-none absolute left-[10px] right-[10px] top-[204px] -translate-y-1/2 z-30 border-t-[1.5px] border-dashed"
+                style={{ borderColor: 'var(--iris)' }}
+                aria-hidden="true"
+              />
+
+              {/* Tablet/Desktop (≥640px): Tip-to-tip Vertical Perforated Periwinkle Tear Seam connecting top & bottom V-notches */}
               <div
                 className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-[14px] bottom-[14px] z-30 border-l-[1.5px] border-dashed"
                 style={{ borderColor: 'var(--iris)' }}
@@ -921,10 +927,7 @@ export function MotionBentoStage({
               </div>
 
               {/* Right Half: Connected Recent 5 Runs Date Strip + Selected Run Metadata */}
-              <div
-                className="sm:col-span-6 max-[639px]:px-4 max-[639px]:py-4.5 max-[639px]:gap-4 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 border-t sm:border-t-0 border-dashed flex flex-col justify-between"
-                style={{ borderColor: 'var(--iris)' }}
-              >
+              <div className="sm:col-span-6 max-[639px]:px-4 max-[639px]:py-4.5 max-[639px]:gap-4 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 flex flex-col justify-between">
                 {/* Top: Recent 5 Runs Calendar Strip (`18 19 20 21 [22·] ···`) directly linked to Left Map */}
                 <div
                   className="flex items-center justify-between gap-1"

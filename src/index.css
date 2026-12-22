@@ -333,7 +333,26 @@
   -webkit-mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
 }
 
-/* Plate 7: Dual-panel triangular V-notch ticket cut (top & bottom apex at vertical tear seam) */
+/* Plate 7: Dual-panel triangular V-notch ticket cut
+   Mobile (<640px): Left & right 10px 45° V-notches centered on the horizontal 204px tear seam
+   Tablet/Desktop (≥640px): Top & bottom 14px 45° V-notches centered on the vertical 50% tear seam */
+@media (max-width: 639px) {
+  .plate-ticket-notch {
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% 194px,
+      calc(100% - 10px) 204px,
+      100% 214px,
+      100% 100%,
+      0 100%,
+      0 214px,
+      10px 204px,
+      0 194px
+    );
+  }
+}
+
 @media (min-width: 640px) {
   .plate-ticket-notch {
     clip-path: polygon(
