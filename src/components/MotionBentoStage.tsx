@@ -1159,19 +1159,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                 <div className="flex-1 min-w-0">
                   {pbRouteProjection ? (
                     <svg
-                      viewBox="0 0 188 58"
-                      className="w-full max-w-[196px] h-[56px] overflow-visible block"
+                      viewBox="0 0 188 54"
+                      className="w-full max-w-[196px] h-[54px] overflow-visible block"
                       aria-label={`全马 PB 真实 GPS 轨迹（${pbCityLabel || '全马'} ${pbTimeSpaced}）`}
                     >
-                      {/* Crisp Ticket Baseline */}
-                      <line
-                        x1="0"
-                        y1="56"
-                        x2="188"
-                        y2="56"
-                        stroke="rgba(255,255,255,0.52)"
-                        strokeWidth="0.9"
-                      />
                       {/* Soft luminous under-stroke so route pops crisply over contours */}
                       <path
                         d={pbRouteProjection.d}
@@ -1209,24 +1200,24 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                       />
                     </svg>
                   ) : (
-                    <div className="h-[54px] border-b border-white/50 flex items-end pb-1 text-[11px] font-din text-white/95">
+                    <div className="h-[54px] flex items-end pb-1 text-[11px] font-din text-white/95">
                       42.195 KM COURSE
                     </div>
                   )}
                 </div>
 
-                {/* Compact Race City & Heart Rate Record resting neatly at baseline */}
+                {/* Compact Race City & Heart Rate Record */}
                 <div className="shrink-0 text-right pb-0.5 leading-tight">
                   {pbCityLabel && (
                     <div className="font-cjk text-[11px] font-medium text-white/95">
                       {pbCityLabel}
                     </div>
                   )}
-                  <div className="font-din text-[11px] text-white/95 mt-0.5">
-                    {marathonPb?.avgHr ? `♥ ${marathonPb.avgHr}` : ''}
-                    {marathonPb?.avgHr && pbRouteProjection?.rotated ? ' · ' : ''}
-                    {pbRouteProjection?.rotated ? 'N→' : ''}
-                  </div>
+                  {marathonPb?.avgHr && (
+                    <div className="font-din text-[11px] text-white/95 mt-0.5">
+                      ♥ {marathonPb.avgHr}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
