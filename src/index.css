@@ -203,11 +203,11 @@
 }
 
 [data-theme="light"] .map-style-minimal .leaflet-tile-pane {
-  filter: contrast(2.15) brightness(0.92);
+  filter: brightness(0.71) contrast(2.45);
 }
 
 [data-theme="dark"] .map-style-minimal .leaflet-tile-pane {
-  filter: contrast(1.35) brightness(0.84);
+  filter: brightness(1.18) contrast(1.45);
 }
 
 .leaflet-control-attribution {
@@ -357,38 +357,38 @@
 }
 
 .map-pblur-1 {
-  backdrop-filter: blur(1px);
-  -webkit-backdrop-filter: blur(1px);
-  mask-image: linear-gradient(to right, black 34%, transparent 56%);
-  -webkit-mask-image: linear-gradient(to right, black 34%, transparent 56%);
-}
-
-.map-pblur-2 {
-  backdrop-filter: blur(2.2px);
-  -webkit-backdrop-filter: blur(2.2px);
+  backdrop-filter: blur(0.8px);
+  -webkit-backdrop-filter: blur(0.8px);
   mask-image: linear-gradient(to right, black 26%, transparent 48%);
   -webkit-mask-image: linear-gradient(to right, black 26%, transparent 48%);
 }
 
+.map-pblur-2 {
+  backdrop-filter: blur(1.6px);
+  -webkit-backdrop-filter: blur(1.6px);
+  mask-image: linear-gradient(to right, black 20%, transparent 40%);
+  -webkit-mask-image: linear-gradient(to right, black 20%, transparent 40%);
+}
+
 .map-pblur-3 {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  mask-image: linear-gradient(to right, black 18%, transparent 40%);
-  -webkit-mask-image: linear-gradient(to right, black 18%, transparent 40%);
+  backdrop-filter: blur(2.8px);
+  -webkit-backdrop-filter: blur(2.8px);
+  mask-image: linear-gradient(to right, black 13%, transparent 32%);
+  -webkit-mask-image: linear-gradient(to right, black 13%, transparent 32%);
 }
 
 .map-pblur-4 {
-  backdrop-filter: blur(6.5px);
-  -webkit-backdrop-filter: blur(6.5px);
-  mask-image: linear-gradient(to right, black 10%, transparent 32%);
-  -webkit-mask-image: linear-gradient(to right, black 10%, transparent 32%);
+  backdrop-filter: blur(4.2px);
+  -webkit-backdrop-filter: blur(4.2px);
+  mask-image: linear-gradient(to right, black 7%, transparent 24%);
+  -webkit-mask-image: linear-gradient(to right, black 7%, transparent 24%);
 }
 
 .map-pblur-5 {
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  mask-image: linear-gradient(to right, black 4%, transparent 22%);
-  -webkit-mask-image: linear-gradient(to right, black 4%, transparent 22%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to right, black 2%, transparent 16%);
+  -webkit-mask-image: linear-gradient(to right, black 2%, transparent 16%);
 }
 
 /* Crisp scrollbar */

@@ -809,14 +809,14 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   <div className="map-progressive-layer map-pblur-3" />
                   <div className="map-progressive-layer map-pblur-4" />
                   <div className="map-progressive-layer map-pblur-5" />
-                  {/* Whisper-light translucent veil so blurred map blocks stay visible while text stays razor-sharp */}
+                  {/* Whisper-light translucent veil so blurred map blocks clearly show through while text stays crisp */}
                   <div
-                    className="absolute inset-y-0 left-0 w-[62%]"
+                    className="absolute inset-y-0 left-0 w-[52%]"
                     style={{
                       background:
                         theme === 'light'
-                          ? 'linear-gradient(90deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 55%, rgba(255,255,255,0) 100%)'
-                          : 'linear-gradient(90deg, rgba(22,24,31,0.52) 0%, rgba(22,24,31,0.24) 55%, rgba(22,24,31,0) 100%)',
+                          ? 'linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.1) 55%, rgba(255,255,255,0) 100%)'
+                          : 'linear-gradient(90deg, rgba(22,24,31,0.34) 0%, rgba(22,24,31,0.14) 55%, rgba(22,24,31,0) 100%)',
                     }}
                   />
                 </div>
