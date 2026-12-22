@@ -27,7 +27,6 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [focusedRun, setFocusedRun] = useState<RunActivity | null>(null);
-  const [debugWireframe, setDebugWireframe] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -89,16 +88,6 @@ export function App() {
     [selectedYear]
   );
 
-  const handleToggleDebugWireframe = useCallback(() => {
-    setDebugWireframe((prev) => {
-      const next = !prev;
-      if (next) {
-        window.setTimeout(() => stageRef.current?.triggerBurstDropFlyin(), 60);
-      }
-      return next;
-    });
-  }, []);
-
   const handleSelectRecentRun = (run: RunActivity) => {
     setFocusedRun(run);
   };
@@ -117,13 +106,7 @@ export function App() {
           marathonPb={marathonPb}
           focusedRun={focusedRun}
           theme={theme}
-          debugWireframe={debugWireframe}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-          onToggleDebugWireframe={handleToggleDebugWireframe}
-          onResetFocus={() => {
-            setFocusedRun(null);
-            setDebugWireframe(false);
-          }}
           onSelectRecentRun={handleSelectRecentRun}
           onRunningChange={() => {}}
         />
