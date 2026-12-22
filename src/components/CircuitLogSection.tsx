@@ -179,10 +179,10 @@ export function CircuitLogSection({
         >
           <div className="flex flex-wrap items-baseline gap-3 min-w-0">
             <h2 className="text-lg sm:text-xl font-cjk font-bold m-0">
-              跑步记录档案
+              跑步记录
             </h2>
-            <span className="font-din text-xs" style={{ color: 'var(--ink-muted)' }}>
-              {sortedRuns.length} 条记录
+            <span className="text-xs font-cjk" style={{ color: 'var(--ink-muted)' }}>
+              <span className="font-din">{sortedRuns.length}</span> 条记录
             </span>
           </div>
 

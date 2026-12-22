@@ -492,8 +492,8 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           style={{
             backgroundColor: scrolled
               ? theme === 'light'
-                ? 'rgba(234, 234, 232, 0.72)'
-                : 'rgba(14, 15, 19, 0.72)'
+                ? 'rgba(245, 245, 244, 0.78)'
+                : 'rgba(9, 10, 12, 0.78)'
               : 'transparent',
             backdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
             WebkitBackdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
@@ -503,7 +503,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           <div className="w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] mx-auto flex items-center justify-between">
             <a
               href="#motion-stage"
-              aria-label="GAVIN.RUN 回到顶部"
+              aria-label="Runfolio 回到顶部"
               className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity duration-150"
             >
               <MotionMark className="w-6 h-5" color="var(--iris)" animated={false} />
@@ -697,7 +697,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             >
               <path
                 d="M 0 96 L 0 42 Q 48 16, 98 54 T 180 72 L 180 96 Z"
-                fill="#111214"
+                fill={theme === 'dark' ? '#090a0c' : '#111318'}
               />
             </svg>
 
@@ -712,13 +712,13 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
 
             <div
               className="relative z-10 -mx-4 -mb-4 px-4 py-3 text-white"
-              style={{ backgroundColor: '#111214' }}
+              style={{ backgroundColor: theme === 'dark' ? '#090a0c' : '#111318' }}
             >
               <div className="font-din text-xl font-bold leading-none">
                 {stats.totalElevationM.toLocaleString('en-US')} m
               </div>
               <div className="text-[11px] font-cjk text-white/95 mt-1">
-                累计爬升 · 连跑 {stats.longestStreakDays} 天
+                累计爬升 · 连跑 <span className="font-din">{stats.longestStreakDays}</span> 天
               </div>
             </div>
           </div>
@@ -783,27 +783,27 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               <div className="relative z-20 px-3 pt-3 flex items-center justify-between">
                 <span
                   className="font-din text-[11px] font-semibold tracking-[0.02em]"
-                  style={{ color: '#111214' }}
+                  style={{ color: '#111318' }}
                 >
                   {nowClock}
                 </span>
-                <MotionMark className="w-5 h-4" color="#111214" animated={!isAnimating} />
+                <MotionMark className="w-5 h-4" color="#111318" animated={!isAnimating} />
               </div>
 
               {/* Bottom 2-Line Editorial Lockup floating directly over the Progressive Blur */}
               <div className="relative z-20 px-3.5 pb-3.5 pt-6">
                 <div
                   className="text-[13px] font-din font-medium"
-                  style={{ color: '#3e4047' }}
+                  style={{ color: '#5c6169' }}
                 >
                   Hi {athlete},
                 </div>
                 <h1
                   className="m-0 mt-1 font-din font-bold text-[38px] sm:text-[42px] leading-none tracking-[-0.03em] flex items-baseline gap-1.5"
-                  style={{ color: '#111214' }}
+                  style={{ color: '#111318' }}
                 >
                   <span>{formatDistance(stats.totalDistanceKm, 1)}</span>
-                  <span className="text-lg font-semibold" style={{ color: '#111214' }}>
+                  <span className="text-lg font-semibold" style={{ color: '#111318' }}>
                     KM
                   </span>
                 </h1>
@@ -862,8 +862,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               </span>
               {activeBarBucket && (
                 <span className="font-din text-[11px] font-semibold">
-                  <span className="font-cjk" style={{ color: 'var(--iris)' }}>
-                    {activeBarBucket.monthIndex + 1}月
+                  <span style={{ color: 'var(--iris)' }}>
+                    {activeBarBucket.monthIndex + 1}
+                    <span className="font-cjk">月</span>
                   </span>
                   <span className="mx-1" style={{ color: 'var(--ink-muted)' }}>
                     ·
@@ -912,10 +913,8 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                           backgroundColor: isActive
                             ? 'var(--iris-bright)'
                             : hasRuns
-                              ? theme === 'light'
-                                ? 'rgba(17, 18, 20, 0.22)'
-                                : 'rgba(243, 244, 246, 0.26)'
-                              : 'var(--line)',
+                              ? 'var(--bar-idle)'
+                              : 'var(--bar-empty)',
                         }}
                       />
                     </div>
@@ -948,8 +947,8 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             style={{
               filter:
                 theme === 'light'
-                  ? 'drop-shadow(0 1px 2px rgba(17, 18, 20, 0.06))'
-                  : 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
+                  ? 'drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
+                  : 'drop-shadow(0 0 1px rgba(35, 39, 48, 0.95))',
             }}
             className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
@@ -998,7 +997,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                       background:
                         theme === 'light'
                           ? 'linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.1) 55%, rgba(255,255,255,0) 100%)'
-                          : 'linear-gradient(90deg, rgba(22,24,31,0.34) 0%, rgba(22,24,31,0.14) 55%, rgba(22,24,31,0) 100%)',
+                          : 'linear-gradient(90deg, rgba(17,19,24,0.38) 0%, rgba(17,19,24,0.16) 55%, rgba(17,19,24,0) 100%)',
                     }}
                   />
                 </div>
@@ -1316,11 +1315,13 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         {/* Quiet Scroll Cue into Full Run Archive Below */}
         <a
           href="#run-archive"
-          className="mt-6 inline-flex items-center gap-2 text-xs font-din tracking-wider uppercase"
+          className="mt-6 inline-flex items-center gap-2 text-xs font-cjk"
           style={{ color: 'var(--ink-muted)' }}
         >
           <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--iris)' }} />
-          <span>下滑查看全部 {runs.length} 条跑步记录</span>
+          <span>
+            查看全部 <span className="font-din font-semibold">{runs.length}</span> 条跑步记录
+          </span>
         </a>
       </section>
     );

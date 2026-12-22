@@ -33,7 +33,7 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0e0f13' : '#eaeae8');
+      meta.setAttribute('content', theme === 'dark' ? '#090a0c' : '#f5f5f4');
     }
     try {
       window.localStorage.setItem('gavin-run-theme', theme);

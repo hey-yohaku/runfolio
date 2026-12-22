@@ -74,48 +74,54 @@
 }
 
 /* ============================================================================
-   Gallery Studio Light & Obsidian Dark × Periwinkle Iris Tokens (WCAG AA)
+   runner-log Neutral Palette × Periwinkle Iris Accent Tokens (WCAG AA)
+   Light & Dark neutrals synced from hey-yohaku/runner-log; theme accent kept
+   as Periwinkle Iris (#525BCE / #7C85F2).
    ============================================================================ */
 :root,
 [data-theme="light"] {
-  --bg: #eaeae8;
+  --bg: #f5f5f4;
   --surface: #ffffff;
-  --surface-subtle: #f3f3f1;
-  --surface-hover: #f7f7f5;
-  --ink: #111214;
-  --ink-secondary: #454952;
-  --ink-muted: #595e6a;
-  --line: rgba(17, 18, 20, 0.1);
-  --line-strong: rgba(17, 18, 20, 0.22);
+  --surface-subtle: #f0f0ee;
+  --surface-hover: #f5f5f4;
+  --ink: #111318;
+  --ink-secondary: #5c6169;
+  --ink-muted: #686e78;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --bar-empty: #ececeb;
+  --bar-idle: #d4d4d8;
   --iris: #525bce;
   --iris-bright: #525bce;
   --iris-soft: rgba(82, 91, 206, 0.11);
   --iris-ink: #ffffff;
-  --map-bg: #f4f4f3;
-  --scrim: rgba(17, 18, 20, 0.56);
-  --plate-shadow: 0 1px 2px rgba(17, 18, 20, 0.04);
+  --map-bg: #f5f5f4;
+  --scrim: rgba(17, 19, 24, 0.56);
+  --plate-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   /* Motion tokens (Emil Kowalski / aiforui.dev strong curves) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 [data-theme="dark"] {
-  --bg: #0e0f13;
-  --surface: #16181f;
-  --surface-subtle: #1d2029;
-  --surface-hover: #212530;
-  --ink: #f3f4f6;
-  --ink-secondary: #b4b9c6;
-  --ink-muted: #8b91a2;
-  --line: rgba(243, 244, 246, 0.1);
-  --line-strong: rgba(243, 244, 246, 0.22);
+  --bg: #090a0c;
+  --surface: #111318;
+  --surface-subtle: #191c23;
+  --surface-hover: #1c2029;
+  --ink: #f4f4f5;
+  --ink-secondary: #8b92a0;
+  --ink-muted: #808898;
+  --line: #232730;
+  --line-strong: #323846;
+  --bar-empty: #1c2029;
+  --bar-idle: #323846;
   --iris: #7c85f2;
   --iris-bright: #5861d6;
   --iris-soft: rgba(124, 133, 242, 0.16);
   --iris-ink: #ffffff;
-  --map-bg: #13151b;
+  --map-bg: #111318;
   --scrim: rgba(6, 7, 10, 0.84);
-  --plate-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --plate-shadow: none;
 }
 
 @layer base {
@@ -143,6 +149,7 @@
     background-color: var(--bg);
     color: var(--ink);
     overflow-x: hidden;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   ::selection {

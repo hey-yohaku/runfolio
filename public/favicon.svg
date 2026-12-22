@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <g transform="translate(0, 4)">
+    <polygon points="5,2 13,2 10,9 2,9" fill="#525bce" />
+    <polygon points="16,2 24,2 21,9 13,9" fill="#525bce" />
+    <polygon points="27,2 35,2 32,9 24,9" fill="#525bce" />
+    <polygon points="3,10.5 11,10.5 8,17.5 0,17.5" fill="#525bce" />
+    <polygon points="14,10.5 22,10.5 19,17.5 11,17.5" fill="#525bce" />
+    <polygon points="25,10.5 33,10.5 30,17.5 22,17.5" fill="#525bce" />
+    <polygon points="5,19 13,19 10,26 2,26" fill="#525bce" />
+    <polygon points="16,19 24,19 21,26 13,26" fill="#525bce" />
+    <polygon points="27,19 35,19 32,26 24,26" fill="#525bce" />
+  </g>
+</svg>

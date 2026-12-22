@@ -21,8 +21,8 @@ except ImportError:
     sys.exit('缺少 fonttools/brotli，请先运行：python3 -m pip install fonttools brotli')
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CSS_PATH = ROOT / 'src/assets/fonts/oppo/subset.css'
-FONT_DIR = ROOT / 'src/assets/fonts/oppo/files'
+CSS_PATH = ROOT / 'src/index.css'
+FONT_DIR = ROOT / 'public/fonts/oppo-sans'
 DATA_PATH = ROOT / 'public/data/activities.json'
 DEFAULT_TTF = os.path.expanduser('~/Library/Fonts/OPPO Sans 4.0.ttf')
 
