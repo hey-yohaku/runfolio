@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Github, Link2, Mail, User } from 'lucide-react';
 
 type IdentityKey = 'name' | 'website' | 'email' | 'github';
@@ -47,16 +47,42 @@ interface BracketRect {
   width: number;
 }
 
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Interactive identity micro-card inspired by substring-highlight contact cards:
  * hovering/focusing each icon highlights the matching slice of `gavin@atgavin.cv`
- * in Periwinkle Iris and glides a dashed architectural bracket + caption beneath it.
+ * in Periwinkle Iris and glides a crisp dashed architectural bracket + caption beneath it.
  */
 export function IdentityHighlightCard() {
   const [activeKey, setActiveKey] = useState<IdentityKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<IdentityKey | null>(null);
   const [bracket, setBracket] = useState<BracketRect>({ left: 0, width: 0 });
 
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const textWrapRef = useRef<HTMLDivElement | null>(null);
   const nameRef = useRef<HTMLSpanElement | null>(null);
   const atRef = useRef<HTMLSpanElement | null>(null);
@@ -89,6 +115,34 @@ export function IdentityHighlightCard() {
     measureBracket(activeKey);
   }, [activeKey, measureBracket]);
 
+  // Re-measure if viewport resizes or webfont finishes loading while an item is active
+  useEffect(() => {
+    if (!activeKey) return;
+    const onResize = () => measureBracket(activeKey);
+    window.addEventListener('resize', onResize, { passive: true });
+    document.fonts?.ready?.then(() => measureBracket(activeKey)).catch(() => {});
+    return () => window.removeEventListener('resize', onResize);
+  }, [activeKey, measureBracket]);
+
+  // Allow mobile touch users to dismiss active state naturally by tapping outside the card
+  useEffect(() => {
+    if (!activeKey) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
+        setActiveKey(null);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, { passive: true });
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [activeKey]);
+
+  // Clean up clipboard feedback timer on unmount
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const handleSelect = useCallback(
     (key: IdentityKey) => {
       setActiveKey(key);
@@ -98,14 +152,15 @@ export function IdentityHighlightCard() {
   );
 
   const handleAction = useCallback(
-    (item: IdentityItem) => {
+    async (item: IdentityItem) => {
       handleSelect(item.key);
       if (item.href) {
         window.open(item.href, '_blank', 'noopener,noreferrer');
         return;
       }
-      if (item.copyText && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(item.copyText).catch(() => {});
+      if (item.copyText) {
+        const ok = await copyToClipboard(item.copyText);
+        if (!ok) return;
         setCopiedKey(item.key);
         if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = window.setTimeout(() => {
@@ -133,6 +188,7 @@ export function IdentityHighlightCard() {
   const activeItem = ITEMS.find((i) => i.key === activeKey);
   const captionText =
     activeKey && copiedKey === activeKey ? 'Copied!' : activeItem?.label ?? '';
+  const safeWidth = Math.max(bracket.width, 16);
 
   const renderIcon = (key: IdentityKey) => {
     const cls = 'w-3.5 h-3.5';
@@ -150,10 +206,11 @@ export function IdentityHighlightCard() {
 
   return (
     <div
-      className="w-full h-full px-3.5 py-2.5 sm:max-[1099px]:py-3.5 max-[639px]:py-3.5 flex flex-col items-center justify-between"
+      ref={cardRef}
+      className="w-full h-full px-3.5 pt-3 pb-2 max-[1099px]:py-3.5 flex flex-col items-center justify-between"
       onMouseLeave={() => setActiveKey(null)}
     >
-      {/* Unified Identity String + Gliding Dashed Bracket & Caption */}
+      {/* Unified Identity String + Gliding Retina Dashed Bracket & Caption */}
       <div className="flex flex-col items-center justify-center w-full">
         <div
           ref={textWrapRef}
@@ -181,20 +238,41 @@ export function IdentityHighlightCard() {
             {IDENTITY_DOMAIN}
           </span>
 
-          {/* Dynamic Dashed Architectural Bracket anchored directly under active slice */}
+          {/* Dynamic Retina SVG Architectural Bracket anchored directly under active slice */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-[calc(100%+3px)] left-0 flex flex-col items-center transition-[transform,width,opacity] duration-200 ease-[var(--ease-out)]"
             style={{
               transform: `translate3d(${bracket.left}px, 0, 0)`,
-              width: `${Math.max(bracket.width, 16)}px`,
+              width: `${safeWidth}px`,
               opacity: activeKey ? 1 : 0,
             }}
           >
-            <div
-              className="w-full h-[5px] border-l border-r border-b border-dashed"
-              style={{ borderColor: 'var(--line-strong)' }}
-            />
+            <svg
+              width={safeWidth}
+              height={6}
+              viewBox={`0 0 ${safeWidth} 6`}
+              className="block w-full h-[6px] overflow-visible"
+            >
+              <line x1="0.5" y1="0" x2="0.5" y2="5.5" stroke="var(--line-strong)" strokeWidth="1" />
+              <line
+                x1={safeWidth - 0.5}
+                y1="0"
+                x2={safeWidth - 0.5}
+                y2="5.5"
+                stroke="var(--line-strong)"
+                strokeWidth="1"
+              />
+              <line
+                x1="1"
+                y1="5.5"
+                x2={safeWidth - 1}
+                y2="5.5"
+                stroke="var(--line-strong)"
+                strokeWidth="1"
+                strokeDasharray="3 2.5"
+              />
+            </svg>
             <span
               className="mt-0.5 font-din text-[11px] font-medium leading-none whitespace-nowrap"
               style={{ color: copiedKey === activeKey ? 'var(--iris)' : 'var(--ink-secondary)' }}
@@ -204,12 +282,12 @@ export function IdentityHighlightCard() {
           </div>
         </div>
         {/* Reserved height for bracket + caption so layout never shifts */}
-        <div className="h-[20px] shrink-0" aria-hidden="true" />
+        <div className="h-[18px] shrink-0" aria-hidden="true" />
       </div>
 
       {/* 4 Minimal Interactive Icons */}
       <div
-        className="flex items-center justify-center gap-2.5 sm:max-[1099px]:gap-3.5 max-[639px]:gap-3.5"
+        className="flex items-center justify-center gap-2.5 max-[1099px]:gap-3.5"
         role="group"
         aria-label="个人名片与社交链接"
       >

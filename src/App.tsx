@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RunActivity, RunsDataset, ThemeMode } from './types/run';
 import { loadRunsDataset } from './data/loadRuns';
 import { createMockDataset } from './data/mockRuns';
@@ -7,10 +7,7 @@ import {
   computeSeasonStats,
   extractAvailableYears,
 } from './utils/storyInsights';
-import {
-  MotionBentoStage,
-  type MotionStageHandle,
-} from './components/MotionBentoStage';
+import { MotionBentoStage } from './components/MotionBentoStage';
 import { CircuitLogSection } from './components/CircuitLogSection';
 
 function getInitialTheme(): ThemeMode {
@@ -21,8 +18,6 @@ function getInitialTheme(): ThemeMode {
 }
 
 export function App() {
-  const stageRef = useRef<MotionStageHandle | null>(null);
-
   const [dataset, setDataset] = useState<RunsDataset>(() => createMockDataset());
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
@@ -96,7 +91,6 @@ export function App() {
     <div className="min-h-screen">
       <main>
         <MotionBentoStage
-          ref={stageRef}
           chartYear={chartYear}
           monthlyBuckets={chartYearStats.months}
           peakMonthIndex={chartYearStats.peakMonthIndex}
@@ -108,7 +102,6 @@ export function App() {
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onSelectRecentRun={handleSelectRecentRun}
-          onRunningChange={() => {}}
         />
 
         <CircuitLogSection

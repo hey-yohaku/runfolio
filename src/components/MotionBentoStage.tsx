@@ -1,8 +1,6 @@
 import {
-  forwardRef,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -36,10 +34,6 @@ import { generateTopoContours } from '../utils/topoContours';
 
 const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
 
-export interface MotionStageHandle {
-  triggerBurstDropFlyin: (onEmptySwap?: () => void) => void;
-}
-
 interface MotionBentoStageProps {
   chartYear: string;
   monthlyBuckets: MonthlyBucket[];
@@ -52,7 +46,6 @@ interface MotionBentoStageProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
-  onRunningChange: (running: boolean) => void;
 }
 
 const RUN_TYPE_LABEL: Record<NonNullable<RunActivity['runType']>, string> = {
@@ -82,24 +75,19 @@ function formatNowClock(d: Date): string {
   return `${h}:${m}:${s}`;
 }
 
-export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStageProps>(
-  function MotionBentoStage(
-    {
-      chartYear,
-      monthlyBuckets,
-      peakMonthIndex,
-      athlete,
-      runs,
-      stats,
-      marathonPb,
-      focusedRun,
-      theme,
-      onToggleTheme,
-      onSelectRecentRun,
-      onRunningChange,
-    },
-    ref
-  ) {
+export function MotionBentoStage({
+  chartYear,
+  monthlyBuckets,
+  peakMonthIndex,
+  athlete,
+  runs,
+  stats,
+  marathonPb,
+  focusedRun,
+  theme,
+  onToggleTheme,
+  onSelectRecentRun,
+}: MotionBentoStageProps) {
     const stageRef = useRef<HTMLDivElement | null>(null);
     const plateRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const engineRef = useRef<StagePhysicsEngine | null>(null);
@@ -179,7 +167,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         onComplete: () => {
           clearPlateTransforms();
           setIsAnimating(false);
-          onRunningChange(false);
         },
       });
       engineRef.current = engine;
@@ -188,7 +175,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         clearPlateTransforms();
         engineRef.current = null;
       };
-    }, [applyPhysicsFrame, clearPlateTransforms, onRunningChange]);
+    }, [applyPhysicsFrame, clearPlateTransforms]);
 
     const measurePlates = useCallback((): PlateRect[] => {
       const stageEl = stageRef.current;
@@ -238,13 +225,10 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           return;
         }
         setIsAnimating(true);
-        onRunningChange(true);
         engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
       },
-      [clearPlateTransforms, measurePlates, onRunningChange]
+      [clearPlateTransforms, measurePlates]
     );
-
-    useImperativeHandle(ref, () => ({ triggerBurstDropFlyin }), [triggerBurstDropFlyin]);
 
     const displayRun = focusedRun ?? stats.latestRun;
 
@@ -1185,5 +1169,4 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         </a>
       </section>
     );
-  }
-);
+}
