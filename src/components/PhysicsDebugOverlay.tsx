@@ -204,7 +204,7 @@ export function PhysicsDebugOverlay({ frame, width, height }: PhysicsDebugOverla
 
       {/* Bottom Phase & Easing Timeline Bar */}
       <div
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-[4px] border flex items-center gap-3 text-[11px] font-din whitespace-nowrap"
+        className="absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[calc(100%-24px)] px-3 py-1.5 rounded-[4px] border flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 sm:gap-3 text-[11px] font-din"
         style={{
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--line-strong)',

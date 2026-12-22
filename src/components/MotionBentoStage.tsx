@@ -16,7 +16,7 @@ import {
   Home,
   Moon,
   Mountain,
-  Play,
+  Shuffle,
   Sun,
 } from 'lucide-react';
 import type { MarathonPb, RunActivity, ThemeMode } from '../types/run';
@@ -250,6 +250,40 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     // Most recent 5 runs ordered chronologically left-to-right (echoing Dribbble's `25 26 27 [28·] 29 ...`)
     const recentRuns = useMemo(() => runs.slice(0, 5).reverse(), [runs]);
 
+    const isRandomRunActive = useMemo(
+      () => Boolean(focusedRun && !recentRuns.some((r) => r.id === focusedRun.id)),
+      [focusedRun, recentRuns]
+    );
+
+    const isHomeActive =
+      !debugWireframe &&
+      !isRandomRunActive &&
+      (!focusedRun || focusedRun.id === stats.latestRun?.id);
+
+    const handleResetHome = useCallback(() => {
+      onResetFocus();
+      if (typeof window !== 'undefined' && window.scrollY > 40) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, [onResetFocus]);
+
+    const handlePickRandomRun = useCallback(() => {
+      const gpsRuns = runs.filter(
+        (r) => r.gpsPoints && r.gpsPoints.length >= 2 && r.id !== displayRun?.id
+      );
+      if (gpsRuns.length === 0) return;
+      const recentIds = new Set(recentRuns.map((r) => r.id));
+      const archivePool = gpsRuns.filter((r) => !recentIds.has(r.id));
+      const pool = archivePool.length > 0 ? archivePool : gpsRuns;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      if (!picked) return;
+      if (debugWireframe) onToggleDebugWireframe();
+      onSelectRecentRun(picked);
+      if (typeof window !== 'undefined' && window.innerWidth < 1100) {
+        plateRefs.current.run?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, [runs, recentRuns, displayRun, debugWireframe, onToggleDebugWireframe, onSelectRecentRun]);
+
     const maxMonthlyKm = useMemo(
       () => Math.max(1, ...monthlyBuckets.map((m) => m.distanceKm)),
       [monthlyBuckets]
@@ -418,11 +452,11 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     return (
       <section
         id="motion-stage"
-        className="relative w-full min-[1100px]:min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-3 sm:px-6 pt-20 pb-8 min-[1100px]:py-12"
+        className="relative w-full min-[1100px]:min-h-[calc(100vh-24px)] flex flex-col items-center justify-center px-4 sm:px-6 pt-20 pb-8 min-[1100px]:py-12"
       >
         {/* Fixed Top Header: transparent at top, frosted glass when scrolling */}
         <header
-          className="fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-6 flex items-center justify-between transition-all duration-200"
+          className="fixed top-0 inset-x-0 z-40 h-16 px-4 sm:px-6 flex items-center transition-all duration-200"
           style={{
             backgroundColor: scrolled
               ? theme === 'light'
@@ -434,29 +468,31 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
             borderBottom: scrolled ? '1px solid var(--line)' : '1px solid transparent',
           }}
         >
-          <a
-            href="#motion-stage"
-            aria-label="GAVIN.RUN 回到顶部"
-            className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity"
-          >
-            <MotionMark className="w-6 h-5" color="var(--iris)" animated={false} />
-          </a>
+          <div className="w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] mx-auto flex items-center justify-between">
+            <a
+              href="#motion-stage"
+              aria-label="GAVIN.RUN 回到顶部"
+              className="h-10 inline-flex items-center opacity-95 hover:opacity-100 transition-opacity"
+            >
+              <MotionMark className="w-6 h-5" color="var(--iris)" animated={false} />
+            </a>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-            title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-            className="w-10 h-10 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)]"
-            style={{
-              backgroundColor: 'var(--surface)',
-              borderColor: 'var(--line)',
-              color: 'var(--ink)',
-              boxShadow: 'var(--plate-shadow)',
-            }}
-          >
-            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-          </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+              title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+              className="w-10 h-10 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)] active:scale-95"
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--line)',
+                color: 'var(--ink)',
+                boxShadow: 'var(--plate-shadow)',
+              }}
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </button>
+          </div>
         </header>
 
         {/* =====================================================================
@@ -479,7 +515,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           )}
 
           {/* -----------------------------------------------------------------
-              PLATE 1: NAV (3 crisp square icon tiles, right-aligned in left col)
+              PLATE 1: NAV (3 distinct interactive icon tiles: Latest / Random Run / Wireframe)
               ----------------------------------------------------------------- */}
           <div
             ref={(el) => {
@@ -495,25 +531,41 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           >
             <button
               type="button"
-              onClick={onResetFocus}
-              aria-label="重置视图并显示最新一次跑步"
+              onClick={handleResetHome}
+              aria-pressed={isHomeActive}
+              aria-label="回到默认视图并展示最新一次跑步"
               title="回到最新一次跑步"
-              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-opacity hover:opacity-95"
-              style={{ backgroundColor: 'var(--iris-bright)', color: '#ffffff' }}
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                isHomeActive ? 'hover:opacity-95' : 'hover:bg-[var(--surface-hover)]'
+              }`}
+              style={{
+                backgroundColor: isHomeActive ? 'var(--iris-bright)' : 'var(--surface-subtle)',
+                color: isHomeActive ? '#ffffff' : 'var(--ink)',
+              }}
             >
               <Home className="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              onClick={() => triggerBurstDropFlyin()}
-              disabled={isAnimating}
-              aria-label="触发 120Hz 物理碰撞重演"
-              title="点击触发 120Hz 物理重演"
-              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-50"
-              style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
+              onClick={handlePickRandomRun}
+              aria-pressed={!debugWireframe && isRandomRunActive}
+              aria-label="从历史跑步中随机漫游一条 GPS 轨迹"
+              title="随机漫游一条历史跑步轨迹"
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                !debugWireframe && isRandomRunActive
+                  ? 'hover:opacity-95'
+                  : 'hover:bg-[var(--surface-hover)]'
+              }`}
+              style={{
+                backgroundColor:
+                  !debugWireframe && isRandomRunActive
+                    ? 'var(--iris-bright)'
+                    : 'var(--surface-subtle)',
+                color: !debugWireframe && isRandomRunActive ? '#ffffff' : 'var(--ink)',
+              }}
             >
-              <Play className="w-4 h-4" />
+              <Shuffle className="w-4 h-4" />
             </button>
 
             <button
@@ -522,7 +574,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               aria-pressed={debugWireframe}
               aria-label="切换物理线框调试视图"
               title="物理线框调试层 (Built on Real Physics)"
-              className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-colors"
+              className={`flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                debugWireframe ? 'hover:opacity-95' : 'hover:bg-[var(--surface-hover)]'
+              }`}
               style={{
                 backgroundColor: debugWireframe ? 'var(--iris-bright)' : 'var(--surface-subtle)',
                 color: debugWireframe ? '#ffffff' : 'var(--ink)',

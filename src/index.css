@@ -144,6 +144,12 @@
     color: #ffffff;
   }
 
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible {

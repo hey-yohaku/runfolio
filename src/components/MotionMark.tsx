@@ -15,9 +15,9 @@ export function MotionMark({
 }: MotionMarkProps) {
   return (
     <svg
-      viewBox="0 0 36 28"
+      viewBox="-2 0 40 28"
       fill="none"
-      className={className}
+      className={`${className} overflow-visible`}
       aria-hidden="true"
     >
       {/* Row 1 */}

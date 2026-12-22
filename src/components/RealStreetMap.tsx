@@ -5,7 +5,6 @@ import type { RunActivity, ThemeMode } from '../types/run';
 interface RealStreetMapProps {
   runs: RunActivity[];
   focusedRun: RunActivity | null;
-  highlightedRunIds?: Set<string>;
   theme: ThemeMode;
   mapStyle?: 'streets' | 'minimal';
   interactive?: boolean;
@@ -13,7 +12,6 @@ interface RealStreetMapProps {
   showZoomControl?: boolean;
   showAttribution?: boolean;
   zoomPosition?: 'topleft' | 'topright';
-  replayProgress?: number;
   leftPaddingPx?: number;
   bottomPaddingPx?: number;
   onSelectRun?: (run: RunActivity) => void;
@@ -29,23 +27,9 @@ const TILE_ATTR =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const ESRI_ATTR = 'Tiles &copy; Esri';
 
-function interpolateLatLng(points: [number, number][], progress: number): [number, number] {
-  if (points.length === 0) return [31.21, 121.48];
-  if (points.length === 1 || progress <= 0) return points[0];
-  if (progress >= 1) return points[points.length - 1];
-
-  const scaled = progress * (points.length - 1);
-  const idx = Math.floor(scaled);
-  const frac = scaled - idx;
-  const p1 = points[idx];
-  const p2 = points[Math.min(points.length - 1, idx + 1)];
-  return [p1[0] + (p2[0] - p1[0]) * frac, p1[1] + (p2[1] - p1[1]) * frac];
-}
-
 export function RealStreetMap({
   runs,
   focusedRun,
-  highlightedRunIds,
   theme,
   mapStyle = 'streets',
   interactive = true,
@@ -53,7 +37,6 @@ export function RealStreetMap({
   showZoomControl,
   showAttribution,
   zoomPosition = 'topright',
-  replayProgress,
   leftPaddingPx = 36,
   bottomPaddingPx = 44,
   onSelectRun,
@@ -64,8 +47,9 @@ export function RealStreetMap({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const focusLayerGroupRef = useRef<L.LayerGroup | null>(null);
-  const replayTrailRef = useRef<L.Polyline | null>(null);
-  const replayMarkerRef = useRef<L.Marker | null>(null);
+  const activeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  const paddingRef = useRef({ left: leftPaddingPx, bottom: bottomPaddingPx, minimal: mapStyle === 'minimal' });
+  paddingRef.current = { left: leftPaddingPx, bottom: bottomPaddingPx, minimal: mapStyle === 'minimal' };
   const hasFittedOnceRef = useRef(false);
   const onSelectRunRef = useRef(onSelectRun);
   onSelectRunRef.current = onSelectRun;
@@ -103,15 +87,24 @@ export function RealStreetMap({
     const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
     const ro = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
+      const b = activeBoundsRef.current;
+      if (b && b.isValid()) {
+        const { left, bottom, minimal } = paddingRef.current;
+        map.fitBounds(b, {
+          paddingTopLeft: [left, minimal ? 18 : 36],
+          paddingBottomRight: [minimal ? 20 : 36, bottom],
+          animate: false,
+          maxZoom: 15,
+        });
+      }
     });
     ro.observe(el);
 
     return () => {
       window.clearTimeout(timer);
       ro.disconnect();
-      replayTrailRef.current = null;
-      replayMarkerRef.current = null;
       tileLayerRef.current = null;
+      activeBoundsRef.current = null;
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
@@ -173,27 +166,22 @@ export function RealStreetMap({
     baseGroup.clearLayers();
     focusGroup.clearLayers();
 
-    const hasHighlightSet = Boolean(highlightedRunIds && highlightedRunIds.size > 0);
     const hasFocus = Boolean(focusedRun);
 
     const irisPrimary = theme === 'dark' ? '#7c85f2' : '#525bce';
     const irisDim = theme === 'dark' ? '#646ee0' : '#6871dc';
 
     const allBounds = L.latLngBounds([]);
-    const highlightBounds = L.latLngBounds([]);
 
     for (const run of runs) {
       if (!run.gpsPoints || run.gpsPoints.length < 2) continue;
       if (focusedRun && run.id === focusedRun.id) continue;
 
-      const isMember = highlightedRunIds?.has(run.id) ?? false;
-      const dimmed = (hasFocus || hasHighlightSet) && !isMember;
-
       const poly = L.polyline(run.gpsPoints, {
-        color: isMember ? irisPrimary : irisDim,
-        weight: isMember ? 2.6 : dimmed ? 1.5 : 2,
-        opacity: isMember ? 0.78 : dimmed ? 0.16 : 0.42,
-        dashArray: isMember ? undefined : '2 6',
+        color: irisDim,
+        weight: hasFocus ? 1.5 : 2,
+        opacity: hasFocus ? 0.16 : 0.42,
+        dashArray: '2 6',
         lineJoin: 'round',
         lineCap: 'round',
         interactive: interactive && Boolean(onSelectRunRef.current),
@@ -204,9 +192,7 @@ export function RealStreetMap({
       }
 
       poly.addTo(baseGroup);
-      const b = poly.getBounds();
-      allBounds.extend(b);
-      if (isMember) highlightBounds.extend(b);
+      allBounds.extend(poly.getBounds());
     }
 
     if (focusedRun && focusedRun.gpsPoints.length >= 2) {
@@ -260,6 +246,7 @@ export function RealStreetMap({
 
       const bounds = activePoly.getBounds();
       if (bounds.isValid()) {
+        activeBoundsRef.current = bounds;
         map.whenReady(() => {
           map.invalidateSize();
           if (isMinimal) {
@@ -283,14 +270,8 @@ export function RealStreetMap({
           }
         });
       }
-    } else if (hasHighlightSet && highlightBounds.isValid()) {
-      map.flyToBounds(highlightBounds, {
-        paddingTopLeft: [leftPaddingPx, 36],
-        paddingBottomRight: [36, bottomPaddingPx],
-        duration: 0.8,
-        maxZoom: 14,
-      });
     } else if (allBounds.isValid()) {
+      activeBoundsRef.current = allBounds;
       map.flyToBounds(allBounds, {
         paddingTopLeft: [leftPaddingPx, 30],
         paddingBottomRight: [30, bottomPaddingPx],
@@ -298,58 +279,7 @@ export function RealStreetMap({
         maxZoom: 13,
       });
     }
-  }, [runs, focusedRun, highlightedRunIds, theme, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
-
-  // Persistent zero-churn animated replay trail + square periwinkle runner pin
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    if (!focusedRun || replayProgress === undefined || focusedRun.gpsPoints.length < 2) {
-      if (replayTrailRef.current) {
-        map.removeLayer(replayTrailRef.current);
-        replayTrailRef.current = null;
-      }
-      if (replayMarkerRef.current) {
-        map.removeLayer(replayMarkerRef.current);
-        replayMarkerRef.current = null;
-      }
-      return;
-    }
-
-    const pts = focusedRun.gpsPoints;
-    const clamped = Math.max(0, Math.min(1, replayProgress));
-    const currentPos = interpolateLatLng(pts, clamped);
-    const sliceCount = Math.max(1, Math.floor(clamped * (pts.length - 1)) + 1);
-    const traversed = [...pts.slice(0, sliceCount), currentPos];
-    const solidColor = theme === 'dark' ? '#7c85f2' : '#525bce';
-
-    if (!replayTrailRef.current) {
-      replayTrailRef.current = L.polyline(traversed, {
-        color: solidColor,
-        weight: 4,
-        opacity: 1,
-        lineJoin: 'round',
-        lineCap: 'round',
-        interactive: false,
-      }).addTo(map);
-    } else {
-      replayTrailRef.current.setStyle({ color: solidColor });
-      replayTrailRef.current.setLatLngs(traversed);
-    }
-
-    if (!replayMarkerRef.current) {
-      const icon = L.divIcon({
-        className: '',
-        html: '<div class="iris-runner-square"></div>',
-        iconSize: [12, 12],
-        iconAnchor: [6, 6],
-      });
-      replayMarkerRef.current = L.marker(currentPos, { icon, interactive: false }).addTo(map);
-    } else {
-      replayMarkerRef.current.setLatLng(currentPos);
-    }
-  }, [focusedRun, replayProgress, theme]);
+  }, [runs, focusedRun, theme, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
 
   return (
     <div className={`relative w-full h-full map-style-${mapStyle} ${className}`}>

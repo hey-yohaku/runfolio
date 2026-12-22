@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown } from 'lucide-react';
 import type { RunActivity, ThemeMode } from '../types/run';
 import {
   formatDistance,
@@ -16,8 +16,6 @@ interface CircuitLogSectionProps {
   onYearChange: (year: string) => void;
   runs: RunActivity[];
   theme: ThemeMode;
-  initialQuery?: string;
-  onClearQuery?: () => void;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
@@ -47,10 +45,7 @@ export function CircuitLogSection({
   onYearChange,
   runs,
   theme,
-  initialQuery = '',
-  onClearQuery,
 }: CircuitLogSectionProps) {
-  const [query, setQuery] = useState(initialQuery);
   const [visibleCount, setVisibleCount] = useState(12);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('date');
@@ -63,13 +58,6 @@ export function CircuitLogSection({
     () => (years.length > 1 ? ['ALL', ...years] : [...years]),
     [years]
   );
-
-  useEffect(() => {
-    setQuery(initialQuery);
-    if (initialQuery) {
-      setVisibleCount(12);
-    }
-  }, [initialQuery]);
 
   useEffect(() => {
     setVisibleCount(12);
@@ -105,19 +93,8 @@ export function CircuitLogSection({
     }
   };
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q
-      ? runs.filter(
-          (r) =>
-            r.title.toLowerCase().includes(q) ||
-            r.location.toLowerCase().includes(q) ||
-            r.date.includes(q) ||
-            (r.storyNote?.toLowerCase().includes(q) ?? false)
-        )
-      : runs;
-
-    const sorted = [...list].sort((a, b) => {
+  const sortedRuns = useMemo(() => {
+    return [...runs].sort((a, b) => {
       let diff = 0;
       switch (sortKey) {
         case 'date':
@@ -144,17 +121,10 @@ export function CircuitLogSection({
       }
       return sortDir === 'desc' ? -diff : diff;
     });
+  }, [runs, sortKey, sortDir]);
 
-    return sorted;
-  }, [runs, query, sortKey, sortDir]);
-
-  const shown = filtered.slice(0, visibleCount);
+  const shown = sortedRuns.slice(0, visibleCount);
   const strokeColor = theme === 'dark' ? '#7c85f2' : '#525bce';
-
-  const handleClearQuery = () => {
-    setQuery('');
-    onClearQuery?.();
-  };
 
   const renderSortHeader = (
     key: SortKey,
@@ -179,12 +149,9 @@ export function CircuitLogSection({
   };
 
   return (
-    <section
-      id="run-archive"
-      className="mx-auto max-w-[460px] sm:max-w-[680px] md:max-w-[1060px] px-3 sm:px-6 pb-8"
-    >
+    <section id="run-archive" className="w-full px-4 sm:px-6 pb-8">
       <div
-        className="rounded-[5px] border"
+        className="mx-auto w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] min-[1100px]:max-w-[1060px] rounded-[5px] border"
         style={{
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--line)',
@@ -193,7 +160,7 @@ export function CircuitLogSection({
       >
         {/* Clean single-row Header + Exact-Width Year Dropdown */}
         <div
-          className="relative z-20 px-5 py-4 sm:px-7 sm:py-5 border-b flex items-center justify-between gap-3 rounded-t-[5px]"
+          className="relative z-20 px-4 py-4 sm:max-[1099px]:px-6 min-[1100px]:px-7 sm:py-5 border-b flex items-center justify-between gap-3 rounded-t-[5px]"
           style={{ borderColor: 'var(--line)' }}
         >
           <div className="flex flex-wrap items-baseline gap-3 min-w-0">
@@ -201,22 +168,8 @@ export function CircuitLogSection({
               跑步记录档案
             </h2>
             <span className="font-din text-xs" style={{ color: 'var(--ink-muted)' }}>
-              {filtered.length} 条记录
+              {sortedRuns.length} 条记录
             </span>
-            {query.trim().length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearQuery}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border text-xs font-cjk cursor-pointer transition-colors hover:bg-[var(--surface-hover)]"
-                style={{
-                  borderColor: 'var(--line-strong)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                <span>“{query.trim()}”</span>
-                <X className="w-3 h-3" />
-              </button>
-            )}
           </div>
 
           {/* Compact Year Dropdown: menu width matches trigger width exactly */}
@@ -290,9 +243,9 @@ export function CircuitLogSection({
           </div>
         </div>
 
-        {/* Desktop 8-Column Header (1:1 Layout Replica in Existing Gallery Palette) */}
+        {/* Desktop 8-Column Header (≥1100px where full 1060px table fits without cramping) */}
         <div
-          className="hidden md:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-3.5 border-b"
+          className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-3.5 border-b"
           style={{
             borderColor: 'var(--line)',
             color: 'var(--ink-secondary)',
@@ -311,20 +264,9 @@ export function CircuitLogSection({
         {/* Empty State or Run Rows */}
         {shown.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <p className="text-sm font-cjk mb-4" style={{ color: 'var(--ink-secondary)' }}>
-              没有找到匹配的跑步记录{query ? `（关键词：“${query}”）` : ''}。
+            <p className="text-sm font-cjk m-0" style={{ color: 'var(--ink-secondary)' }}>
+              当前年份暂无跑步记录。
             </p>
-            <button
-              type="button"
-              onClick={handleClearQuery}
-              className="min-h-[42px] px-5 rounded-[4px] text-xs font-cjk font-semibold cursor-pointer"
-              style={{
-                backgroundColor: 'var(--iris-bright)',
-                color: '#ffffff',
-              }}
-            >
-              重置筛选
-            </button>
           </div>
         ) : (
           <div className="divide-y rounded-b-[5px] overflow-hidden" style={{ borderColor: 'var(--line)' }}>
@@ -342,7 +284,7 @@ export function CircuitLogSection({
                   className="transition-colors hover:bg-[var(--surface-hover)]"
                 >
                   {/* Desktop Row */}
-                  <div className="hidden md:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-4">
+                  <div className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-4">
                     {/* Col 1: Date / Time */}
                     <div className="min-w-0">
                       <div className="font-din text-sm font-bold leading-snug" style={{ color: 'var(--ink)' }}>
@@ -438,8 +380,8 @@ export function CircuitLogSection({
                     </div>
                   </div>
 
-                  {/* Mobile Row: Clean 2-Line Structure + Single-Row Telemetry (Zero Orphan Wraps) */}
-                  <div className="md:hidden px-4 py-3.5 flex items-center gap-3">
+                  {/* Mobile & Tablet Row: Clean 3-Line Structure (Zero Crushed Columns or Orphan Wraps) */}
+                  <div className="min-[1100px]:hidden px-4 sm:px-6 py-3.5 flex items-center gap-3 sm:gap-4">
                     <div
                       className="w-12 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
                       style={{
@@ -514,7 +456,7 @@ export function CircuitLogSection({
           </div>
         )}
 
-        {shown.length < filtered.length && (
+        {shown.length < sortedRuns.length && (
           <div className="p-5 text-center border-t" style={{ borderColor: 'var(--line)' }}>
             <button
               type="button"

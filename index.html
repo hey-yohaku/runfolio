@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#eaeae8" />
     <title>GAVIN.RUN · 城市跑步档案与物理动态志</title>
     <meta
       name="description"
@@ -14,6 +15,8 @@
           var saved = localStorage.getItem('gavin-run-theme');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
           document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#0e0f13' : '#eaeae8');
         } catch (e) {}
       })();
     </script>

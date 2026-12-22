@@ -31,6 +31,10 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0e0f13' : '#eaeae8');
+    }
     try {
       window.localStorage.setItem('gavin-run-theme', theme);
     } catch {
@@ -116,7 +120,10 @@ export function App() {
           debugWireframe={debugWireframe}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onToggleDebugWireframe={handleToggleDebugWireframe}
-          onResetFocus={() => setFocusedRun(null)}
+          onResetFocus={() => {
+            setFocusedRun(null);
+            setDebugWireframe(false);
+          }}
           onSelectRecentRun={handleSelectRecentRun}
           onRunningChange={() => {}}
         />
@@ -130,12 +137,14 @@ export function App() {
         />
       </main>
 
-      <footer
-        className="mx-auto max-w-[460px] sm:max-w-[680px] md:max-w-[1060px] px-4 sm:px-6 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2 text-xs font-din tracking-[0.06em] uppercase"
-        style={{ color: 'var(--ink-muted)' }}
-      >
-        <span>BUILT BY GAVIN</span>
-        <span>KEEP RUNNING</span>
+      <footer className="w-full px-4 sm:px-6 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+        <div
+          className="mx-auto w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] min-[1100px]:max-w-[1060px] flex items-center justify-between gap-2 text-xs font-din tracking-[0.06em] uppercase"
+          style={{ color: 'var(--ink-muted)' }}
+        >
+          <span>BUILT BY GAVIN</span>
+          <span>KEEP RUNNING</span>
+        </div>
       </footer>
     </div>
   );
