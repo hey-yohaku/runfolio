@@ -801,8 +801,8 @@ export function MotionBentoStage({
             style={{
               filter:
                 theme === 'light'
-                  ? 'drop-shadow(0 0 1px rgba(212, 212, 216, 0.9)) drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
-                  : 'drop-shadow(0 0 1px rgba(35, 39, 48, 0.95))',
+                  ? 'drop-shadow(0 0 0.6px #d4d4d8) drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
+                  : 'drop-shadow(0 0 0.6px #323846) drop-shadow(0 0 0.6px #232730)',
             }}
             className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
