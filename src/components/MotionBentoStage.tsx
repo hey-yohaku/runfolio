@@ -676,7 +676,7 @@ export function MotionBentoStage({
               onPointerEnter={prefetchPhysics}
               onFocus={prefetchPhysics}
               onClick={() => void triggerBurstDropFlyin()}
-              aria-label="点击触发 120Hz 物理踢飞重演"
+              aria-label="点击触发踢飞与归位动效"
               className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-[transform,opacity] duration-150 ease-[var(--ease-out)] hover:opacity-95 active:scale-[0.97]"
             >
               <MotionMark className="w-12 h-9" color="#ffffff" animated={!isAnimating} />

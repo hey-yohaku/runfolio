@@ -1,12 +1,12 @@
 # Runfolio - Gavin running journal
 
-一款**非 Dashboard、非 SaaS** 的开源个人跑步日志与画廊主页（线上预览：[run.atgavin.com](https://run.atgavin.com)），采用非对称 8 板块构图、**Planck.js 120Hz 刚体物理彩蛋**、极简无文字街道 GPS 轨迹、**OPPO Sans 4.0 + DINish** 中英数混排字体，内置 **Garmin 中国区 Personal API Key** 自动同步与 **Cloudflare CLI (`cf`)** 一键部署。
+一款**非 Dashboard、非 SaaS** 的开源个人跑步日志与画廊主页（线上预览：[run.atgavin.com](https://run.atgavin.com)），采用非对称 8 板块构图、交互式动效彩蛋、极简无文字街道 GPS 轨迹、**OPPO Sans 4.0 + DINish** 中英数混排字体，内置 **Garmin 中国区 Personal API Key** 自动同步与 **Cloudflare CLI (`cf`)** 一键部署。
 
 ## 核心特性
 
 - **非对称画廊与交互细节**：
   - **交互式个人名片卡**：悬停/点击图标联动高亮 `gavin@run.atgavin.com` 对应片段并滑动建筑感虚线括号，支持一键复制与外链跳转。
-  - **120Hz Box2D 刚体物理彩蛋（`CLICK · MOTION`）**：踢飞与坠落阶段呈现实时刚体线框与碰撞冲量，飞回阶段隐藏线框纯净归位（零每帧 React 重渲染）。
+  - **交互动效彩蛋（`CLICK · MOTION`）**：点击品牌板块可触发踢飞与归位动效，零每帧 React 重渲染。
   - **单次轨迹票券联动 + 年度月跑量柱状图**：左侧渐进式模糊街道地图与右侧最近 5 次跑步日历隔着 45° V 型票口虚线一体联动；上方 12 个月柱状图纯 GPU `scaleY` 驱动。
   - **全马 PB 真实 GPS 票根**：正北朝上渲染真实全马 PB 赛道 GPS 轨迹，呈现完赛成绩、配速与心率记录。
 - **Garmin Connect 中国区 Personal API 自动同步**（[scripts/sync-garmin-api.mjs](scripts/sync-garmin-api.mjs)）：

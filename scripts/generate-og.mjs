@@ -129,7 +129,7 @@ const OG_STYLE_OVERRIDE = `<style id="runfolio-og-frame">
 
 const OG_BRAND_OVERLAY = `<div id="runfolio-og-brand" aria-hidden="true">
   <span class="og-side og-left"><i class="og-dot"></i>RUNFOLIO — GAVIN RUNNING JOURNAL</span>
-  <span class="og-side og-right">RUN.ATGAVIN.COM · GARMIN · GPS · PHYSICS</span>
+  <span class="og-side og-right">RUN.ATGAVIN.COM · GARMIN · GPS · RUNNING</span>
 </div>`
 
 const server = http.createServer((req, res) => {
