@@ -112,7 +112,7 @@ export function App() {
         <MotionBentoStage
           chartYear={chartYear}
           monthlyBuckets={chartYearStats.months}
-          peakMonthIndex={chartYearStats.peakMonthIndex}
+          defaultMonthIndex={new Date().getMonth()}
           athlete={dataset.athlete}
           runs={dataset.runs}
           stats={allStats}

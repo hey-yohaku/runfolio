@@ -67,7 +67,7 @@ const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
 interface MotionBentoStageProps {
   chartYear: string;
   monthlyBuckets: MonthlyBucket[];
-  peakMonthIndex: number;
+  defaultMonthIndex: number;
   athlete: string;
   runs: RunActivity[];
   stats: SeasonStats;
@@ -121,7 +121,7 @@ function LiveClock() {
 export function MotionBentoStage({
   chartYear,
   monthlyBuckets,
-  peakMonthIndex,
+  defaultMonthIndex,
   athlete,
   runs,
   stats,
@@ -145,12 +145,12 @@ export function MotionBentoStage({
     const [isCompactViewport, setIsCompactViewport] = useState(
       () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
     );
-    const [activeMonthBarIdx, setActiveMonthBarIdx] = useState<number>(peakMonthIndex);
+    const [activeMonthBarIdx, setActiveMonthBarIdx] = useState<number>(defaultMonthIndex);
     const [scrolled, setScrolled] = useState(false);
 
     useEffect(() => {
-      setActiveMonthBarIdx(peakMonthIndex);
-    }, [peakMonthIndex, chartYear]);
+      setActiveMonthBarIdx(defaultMonthIndex);
+    }, [defaultMonthIndex, chartYear]);
 
     useEffect(() => {
       const onScroll = () => setScrolled(window.scrollY > 12);
@@ -329,7 +329,7 @@ export function MotionBentoStage({
     );
     const activeBarBucket =
       monthlyBuckets[activeMonthBarIdx] ??
-      monthlyBuckets[peakMonthIndex] ??
+      monthlyBuckets[defaultMonthIndex] ??
       monthlyBuckets[0];
 
     const displayRunType = displayRun?.runType
