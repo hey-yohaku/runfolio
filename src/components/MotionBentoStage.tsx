@@ -450,7 +450,7 @@ export function MotionBentoStage({
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-8 col-span-2 sm:order-8 sm:col-span-2 max-[1099px]:min-h-[104px] min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[48px] min-[1100px]:top-[164px] min-[1100px]:w-[244px] min-[1100px]:h-[88px] rounded-[4px] border overflow-visible"
+            className="order-8 col-span-2 sm:order-8 sm:col-span-2 max-[639px]:min-h-[124px] sm:max-[1099px]:min-h-[104px] min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[48px] min-[1100px]:top-[164px] min-[1100px]:w-[244px] min-[1100px]:h-[88px] rounded-[4px] border overflow-visible"
           >
             <IdentityHighlightCard />
           </div>
@@ -467,7 +467,7 @@ export function MotionBentoStage({
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-7 col-span-2 sm:order-2 sm:col-span-1 max-[639px]:min-h-[126px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[16px] min-[1100px]:top-[266px] min-[1100px]:w-[276px] min-[1100px]:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
+            className="order-7 col-span-2 sm:order-2 sm:col-span-1 max-[639px]:min-h-[156px] max-[639px]:p-5 sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[16px] min-[1100px]:top-[266px] min-[1100px]:w-[276px] min-[1100px]:h-[152px] rounded-[4px] border p-4 overflow-hidden relative flex flex-col justify-between"
           >
             {/* Unified Marching-Squares topographic contour map emerging across right & bottom-right */}
             <svg
@@ -520,11 +520,15 @@ export function MotionBentoStage({
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[192px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
+            className="order-5 col-span-1 sm:order-3 sm:col-span-1 max-[639px]:min-h-[172px] sm:max-[1099px]:min-h-[188px] min-[1100px]:absolute min-[1100px]:left-[112px] min-[1100px]:top-[432px] min-[1100px]:w-[180px] min-[1100px]:h-[192px] rounded-[4px] border overflow-hidden relative flex flex-col justify-between p-4"
           >
             {/* Large Periwinkle Checkered Wave */}
-            <div className="absolute right-2 top-3 opacity-85 pointer-events-none">
-              <MotionMark className="w-24 h-20" color="var(--iris)" animated={!isAnimating} />
+            <div className="absolute max-[639px]:right-3 max-[639px]:top-3.5 sm:right-2 sm:top-3 opacity-85 pointer-events-none">
+              <MotionMark
+                className="max-[639px]:w-[68px] max-[639px]:h-[54px] sm:w-24 sm:h-20"
+                color="var(--iris)"
+                animated={!isAnimating}
+              />
             </div>
 
             <div className="relative z-10">
@@ -650,7 +654,7 @@ export function MotionBentoStage({
               color: '#ffffff',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-6 col-span-1 sm:order-7 sm:col-span-1 max-[639px]:min-h-[152px] sm:max-[1099px]:min-h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[164px] min-[1100px]:w-[170px] min-[1100px]:h-[114px] rounded-[4px] overflow-hidden"
+            className="order-6 col-span-1 sm:order-7 sm:col-span-1 max-[639px]:min-h-[172px] sm:max-[1099px]:min-h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[164px] min-[1100px]:w-[170px] min-[1100px]:h-[114px] rounded-[4px] overflow-hidden"
           >
             <button
               type="button"
@@ -680,7 +684,7 @@ export function MotionBentoStage({
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[102px] rounded-[4px] border px-3.5 py-2.5 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[102px] rounded-[4px] border max-[639px]:px-4 max-[639px]:py-4 max-[639px]:gap-3.5 sm:px-3.5 sm:py-2.5 sm:max-[1099px]:gap-2 min-[1100px]:gap-0 flex flex-col justify-between"
           >
             <div className="flex items-baseline justify-between gap-2">
               <span
@@ -706,7 +710,7 @@ export function MotionBentoStage({
             </div>
 
             <div
-              className="flex items-end justify-between gap-1 h-[52px]"
+              className="flex items-end justify-between gap-1 max-[639px]:h-[76px] sm:h-[52px]"
               role="group"
               aria-label={`${chartYear} 年 12 个月跑量柱状图`}
             >
@@ -796,7 +800,7 @@ export function MotionBentoStage({
               />
 
               {/* Left Half: Full-Bleed Architectural Street Map + Left-to-Right Progressive Blur + DINish Telemetry */}
-              <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[182px] sm:max-[1099px]:min-h-[176px]">
+              <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[204px] sm:max-[1099px]:min-h-[176px]">
                 <div className="absolute inset-0 z-0 overflow-hidden">
                   <RealStreetMap
                     runs={mapRuns}
@@ -893,7 +897,7 @@ export function MotionBentoStage({
 
               {/* Right Half: Connected Recent 5 Runs Date Strip + Selected Run Metadata */}
               <div
-                className="sm:col-span-6 p-4 sm:pl-6 sm:pr-5 sm:py-4 border-t sm:border-t-0 border-dashed flex flex-col justify-between gap-3"
+                className="sm:col-span-6 max-[639px]:px-4 max-[639px]:py-4.5 max-[639px]:gap-4 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 border-t sm:border-t-0 border-dashed flex flex-col justify-between"
                 style={{ borderColor: 'var(--iris)' }}
               >
                 {/* Top: Recent 5 Runs Calendar Strip (`18 19 20 21 [22·] ···`) directly linked to Left Map */}
@@ -995,7 +999,7 @@ export function MotionBentoStage({
               color: '#ffffff',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[142px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between"
+            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[158px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between"
           >
             {/* Top Barcode Teeth SVG */}
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
@@ -1033,7 +1037,7 @@ export function MotionBentoStage({
             </svg>
 
             {/* Inner Ticket Body: Exact 4-Column PB Telemetry + Real Full Marathon PB GPS Track */}
-            <div className="relative z-10 px-4 pt-2 pb-2 flex-1 flex flex-col justify-between pointer-events-none">
+            <div className="relative z-10 px-4 max-[639px]:py-3 sm:py-2 flex-1 flex flex-col justify-between pointer-events-none">
               <div className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.32] tracking-[0.02em] uppercase text-white">
                 <div>
                   <div>MARATHON PB</div>

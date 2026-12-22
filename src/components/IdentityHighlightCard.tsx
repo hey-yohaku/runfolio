@@ -236,7 +236,7 @@ export function IdentityHighlightCard() {
   return (
     <div
       ref={cardRef}
-      className="w-full h-full px-3.5 pt-3 pb-2 max-[1099px]:py-3.5 flex flex-col items-center justify-between"
+      className="w-full h-full px-3.5 max-[639px]:py-4 sm:max-[1099px]:py-3.5 min-[1100px]:pt-3 min-[1100px]:pb-2 flex flex-col items-center justify-between"
       onMouseLeave={clearActive}
     >
       {/* Unified Identity String + GPU-Composited Dashed Architectural Bracket & Caption */}
