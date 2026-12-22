@@ -935,9 +935,10 @@ export function MotionBentoStage({
                     onClick={scrollToArchive}
                     aria-label="下滑查看全部跑步记录"
                     title="查看全部跑步记录"
-                    className="flex-1 max-w-[46px] h-12 rounded-[4px] border inline-flex items-center justify-center cursor-pointer transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ease-out)] text-[var(--ink)] bg-[var(--surface-subtle)] border-[var(--line)] hover:bg-[var(--iris-soft)] hover:border-[var(--iris)] hover:text-[var(--iris)] active:scale-[0.96]"
+                    className="flex-1 max-w-[46px] h-12 rounded-[4px] border-0 shadow-none bg-transparent flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] text-[var(--ink)] hover:bg-[var(--surface-subtle)] hover:text-[var(--iris)] active:scale-[0.96]"
                   >
-                    <MoreHorizontal className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
+                    <MoreHorizontal className="w-4 h-4" strokeWidth={2.4} aria-hidden="true" />
+                    <span className="w-1 h-1" aria-hidden="true" />
                   </button>
                 </div>
 
