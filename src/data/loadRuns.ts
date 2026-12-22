@@ -66,7 +66,7 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
  */
 export async function loadRunsDataset(): Promise<RunsDataset> {
   try {
-    const res = await fetch('/data/activities.json', { cache: 'no-cache' });
+    const res = await fetch('/data/activities.json');
     if (res.ok) {
       const raw = (await res.json()) as GarminActivityRecord[];
       if (Array.isArray(raw) && raw.length > 0) {
@@ -90,7 +90,7 @@ export async function loadRunsDataset(): Promise<RunsDataset> {
   }
 
   try {
-    const res = await fetch('/data/runs.json', { cache: 'no-cache' });
+    const res = await fetch('/data/runs.json');
     if (res.ok) {
       const data = (await res.json()) as Partial<RunsDataset>;
       if (Array.isArray(data.runs) && data.runs.length > 0) {
