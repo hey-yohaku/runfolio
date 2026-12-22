@@ -27,14 +27,23 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium-browser',
 ].filter(Boolean)
 
+const IS_CI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true'
 const chrome = CHROME_CANDIDATES.find((p) => fs.existsSync(p))
 if (!chrome) {
   console.warn('[og] 未找到 Chrome/Chromium，跳过 OG 图生成（保留现有 public/og.png）')
+  if (IS_CI) {
+    console.error('[og] CI 环境缺少 Chrome/Chromium，拒绝静默保留旧 OG 图')
+    process.exit(1)
+  }
   process.exit(0)
 }
 
 if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
-  console.warn('[og] 未找到 dist/index.html，请先运行 npm run build:vite（保留现有 public/og.png）')
+  console.warn(`[og] 未找到 ${path.relative(ROOT, DIST_DIR)}/index.html，请先构建（保留现有 public/og.png）`)
+  if (IS_CI) {
+    console.error('[og] CI 环境缺少构建产物，无法生成 OG 图')
+    process.exit(1)
+  }
   process.exit(0)
 }
 
@@ -179,23 +188,31 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const addr = server.address()
 const port = typeof addr === 'object' && addr ? addr.port : 0
 
+const startedAt = Date.now()
 try {
+  fs.mkdirSync(path.dirname(OUT_PNG), { recursive: true })
   await execFileAsync(
     chrome,
     [
       '--headless=new',
       '--disable-gpu',
+      '--disable-dev-shm-usage',
       '--no-sandbox',
       '--hide-scrollbars',
       '--force-device-scale-factor=1',
       '--window-size=1200,630',
       '--virtual-time-budget=4500',
+      '--run-all-compositor-stages-before-draw',
       `--screenshot=${OUT_PNG}`,
       `http://127.0.0.1:${port}/`,
     ],
     { timeout: 30000, env: { ...process.env, TZ: 'Asia/Shanghai' } }
   )
+  if (!fs.existsSync(OUT_PNG) || fs.statSync(OUT_PNG).mtimeMs < startedAt - 1000) {
+    throw new Error('Chrome 未生成新的 og.png 截图')
+  }
   const size = fs.statSync(OUT_PNG).size
+  if (size < 10_000) throw new Error(`og.png 体积异常（${size} bytes）`)
   console.log(`[og] captured real hero stage -> public/og.png (${Math.round(size / 1024)} KB)`)
 } finally {
   server.close()

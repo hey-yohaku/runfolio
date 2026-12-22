@@ -25,7 +25,7 @@
     "og:generate": "node scripts/generate-og.mjs",
     "sitemap:update": "node scripts/update-sitemap-lastmod.mjs",
     "fonts:subset": "python3 scripts/subset-oppo-font.py",
-    "test": "node --test scripts/*.test.mjs"
+    "test": "node --experimental-strip-types --test scripts/*.test.mjs src/utils/*.test.ts"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

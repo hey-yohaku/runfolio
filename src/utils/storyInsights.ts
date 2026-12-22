@@ -1,5 +1,5 @@
 import type { MarathonPb, RunActivity } from '../types/run';
-import { getMonthLabels } from './format';
+import { getMonthLabels } from './format.ts';
 
 export interface MonthlyBucket {
   monthIndex: number;
