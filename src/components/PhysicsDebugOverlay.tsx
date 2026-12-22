@@ -30,10 +30,6 @@ export const PhysicsDebugOverlay = forwardRef<
 >(function PhysicsDebugOverlay({ width, height, visible = true }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastFrameRef = useRef<PhysicsFrame | null>(null);
-  const energyRef = useRef<HTMLSpanElement | null>(null);
-  const peakRef = useRef<HTMLSpanElement | null>(null);
-  const floorRef = useRef<HTMLSpanElement | null>(null);
-  const sparkPathRef = useRef<SVGPathElement | null>(null);
   const phaseRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const phaseGlyphRefs = useRef<Record<string, HTMLSpanElement | null>>({});
 
@@ -70,35 +66,6 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.lineTo(width, y + 0.5);
       }
       ctx.stroke();
-
-      // Update lightweight HUD readouts directly via DOM refs (no React re-render)
-      if (energyRef.current) {
-        energyRef.current.textContent = frame
-          ? `${(frame.kineticEnergyJ / 1000).toFixed(2)} kJ`
-          : '0.00 kJ';
-      }
-      if (peakRef.current) {
-        peakRef.current.textContent = `PEAK ${((frame?.peakEnergyJ ?? 0) / 1000).toFixed(1)} kJ`;
-      }
-      if (floorRef.current) {
-        floorRef.current.textContent = frame?.floorOn ?? true ? 'FLOOR ON' : 'FLOOR OFF';
-      }
-      if (sparkPathRef.current) {
-        const history = frame?.energyHistory ?? [];
-        const maxLog = Math.log10(Math.max(frame?.peakEnergyJ ?? 100, 100) + 1);
-        const sparkPath =
-          history.length >= 2
-            ? history
-                .map((val, idx) => {
-                  const x = (idx / (history.length - 1)) * 160;
-                  const norm = Math.log10(Math.max(0, val) + 1) / Math.max(maxLog, 1);
-                  const y = 32 - norm * 28;
-                  return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-                })
-                .join(' ')
-            : 'M 0 32 L 160 32';
-        sparkPathRef.current.setAttribute('d', sparkPath);
-      }
 
       const currentPhase = frame?.phase ?? 'rest';
       for (const p of PHASES) {
@@ -221,38 +188,6 @@ export const PhysicsDebugOverlay = forwardRef<
       style={{ opacity: visible ? 1 : 0 }}
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
-
-      {/* Top-Left Live Kinetic Energy Telemetry HUD */}
-      <div
-        className="absolute top-3 left-3 px-3 py-2 rounded-[4px] border text-[11px] font-din"
-        style={{
-          backgroundColor: 'var(--surface)',
-          borderColor: 'var(--iris)',
-          color: 'var(--ink)',
-        }}
-      >
-        <div className="flex items-center justify-between gap-4 mb-1">
-          <span className="font-semibold" style={{ color: 'var(--iris)' }}>
-            PLANCK.JS · 120 HZ
-          </span>
-          <span ref={energyRef}>0.00 kJ</span>
-        </div>
-        <svg viewBox="0 0 160 34" className="w-40 h-8 overflow-visible">
-          <path
-            ref={sparkPathRef}
-            d="M 0 32 L 160 32"
-            fill="none"
-            stroke="var(--iris)"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <div className="flex items-center justify-between text-[11px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
-          <span ref={peakRef}>PEAK 0.0 kJ</span>
-          <span ref={floorRef}>FLOOR ON</span>
-        </div>
-      </div>
 
       {/* Bottom Phase & Easing Timeline Bar */}
       <div
