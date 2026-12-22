@@ -47,15 +47,19 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    loadRunsDataset().then((loaded) => {
-      if (!active) return;
-      setDataset(loaded);
-      setIsLoading(false);
-      const yrs = extractAvailableYears(loaded.runs);
-      if (yrs.length > 0) {
-        setSelectedYear((prev) => (prev === 'ALL' || yrs.includes(prev) ? prev : yrs[0]));
-      }
-    });
+    loadRunsDataset()
+      .then((loaded) => {
+        if (!active) return;
+        setDataset(loaded);
+        setIsLoading(false);
+        const yrs = extractAvailableYears(loaded.runs);
+        if (yrs.length > 0) {
+          setSelectedYear((prev) => (prev === 'ALL' || yrs.includes(prev) ? prev : yrs[0]));
+        }
+      })
+      .catch(() => {
+        if (active) setIsLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -92,9 +96,13 @@ export function App() {
     [selectedYear]
   );
 
-  const handleSelectRecentRun = (run: RunActivity) => {
+  const handleToggleTheme = useCallback(() => {
+    setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  const handleSelectRecentRun = useCallback((run: RunActivity) => {
     setFocusedRun(run);
-  };
+  }, []);
 
   return (
     <div className="min-h-screen">
@@ -110,7 +118,7 @@ export function App() {
           focusedRun={focusedRun}
           isLoading={isLoading}
           theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onToggleTheme={handleToggleTheme}
           onSelectRecentRun={handleSelectRecentRun}
         />
 

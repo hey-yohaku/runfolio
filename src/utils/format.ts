@@ -1,4 +1,13 @@
-import type { LatLngPoint } from '../types/run';
+import type { LatLngPoint, RunActivity } from '../types/run';
+
+export const RUN_TYPE_LABEL_ZH: Record<NonNullable<RunActivity['runType']>, string> = {
+  easy: '轻松跑',
+  tempo: '节奏跑',
+  interval: '间歇跑',
+  long: '长距离',
+  race: '比赛',
+  trail: '越野跑',
+};
 
 const MONTHS_ZH = [
   '1月', '2月', '3月', '4月', '5月', '6月',
@@ -56,24 +65,23 @@ export function getMonthLabels(monthIndex: number): { zh: string; en: string } {
 }
 
 /**
- * Projects WGS-84 [lat, lng] coordinates into a clean normalized SVG path
- * for crisp mini route silhouettes on story cards & exportable posters.
+ * Projects WGS-84 [lat, lng] coordinates into a clean normalized North-Up SVG path
+ * for crisp mini route silhouettes on story cards & activity rows.
  */
 export function projectGpsToSvgPath(
   points: LatLngPoint[],
   width = 120,
   height = 80,
   padding = 8,
-  options?: { autoLandscape?: boolean; alignLeft?: boolean }
+  options?: { alignLeft?: boolean }
 ): {
   d: string;
   start: [number, number];
   end: [number, number];
   mapped: [number, number][];
-  rotated: boolean;
 } {
   if (points.length === 0) {
-    return { d: '', start: [0, 0], end: [0, 0], mapped: [], rotated: false };
+    return { d: '', start: [0, 0], end: [0, 0], mapped: [] };
   }
 
   // Mercator-like longitudinal correction at the route's mean latitude
@@ -81,7 +89,7 @@ export function projectGpsToSvgPath(
     (points.reduce((sum, p) => sum + p[0], 0) / points.length) * (Math.PI / 180);
   const cosLat = Math.cos(avgLatRad);
 
-  let projected = points.map(([lat, lng]) => [lng * cosLat, -lat] as [number, number]);
+  const projected = points.map(([lat, lng]) => [lng * cosLat, -lat] as [number, number]);
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -93,23 +101,6 @@ export function projectGpsToSvgPath(
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
-  }
-
-  let rotated = false;
-  if (options?.autoLandscape && maxY - minY > (maxX - minX) * 1.15) {
-    // Pure rigid 90° clockwise rotation (no mirroring) so south-to-north courses flow left-to-right
-    projected = projected.map(([x, y]) => [-y, x] as [number, number]);
-    rotated = true;
-    minX = Infinity;
-    maxX = -Infinity;
-    minY = Infinity;
-    maxY = -Infinity;
-    for (const [x, y] of projected) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
   }
 
   const spanX = Math.max(maxX - minX, 0.0001);
@@ -133,5 +124,5 @@ export function projectGpsToSvgPath(
     d += ` L ${mapped[i][0]} ${mapped[i][1]}`;
   }
 
-  return { d, start: mapped[0], end: mapped[mapped.length - 1], mapped, rotated };
+  return { d, start: mapped[0], end: mapped[mapped.length - 1], mapped };
 }

@@ -66,7 +66,7 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
  */
 export async function loadRunsDataset(): Promise<RunsDataset> {
   try {
-    const res = await fetch('/data/activities.json');
+    const res = await fetch('/data/activities.json', { credentials: 'omit' });
     if (res.ok) {
       const raw = (await res.json()) as GarminActivityRecord[];
       if (Array.isArray(raw) && raw.length > 0) {

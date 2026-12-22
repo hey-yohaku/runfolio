@@ -96,6 +96,7 @@ export function IdentityHighlightCard() {
   const domainRef = useRef<HTMLSpanElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const lastPointerTypeRef = useRef<string>('mouse');
+  const mountedRef = useRef(true);
 
   const measureBracket = useCallback((key: IdentityKey | null) => {
     if (!key) return;
@@ -138,10 +139,18 @@ export function IdentityHighlightCard() {
   // Re-measure if viewport resizes or webfont finishes loading while an item is active
   useEffect(() => {
     if (!activeKey) return;
+    let cancelled = false;
     const onResize = () => measureBracket(activeKey);
     window.addEventListener('resize', onResize, { passive: true });
-    document.fonts?.ready?.then(() => measureBracket(activeKey)).catch(() => {});
-    return () => window.removeEventListener('resize', onResize);
+    document.fonts?.ready
+      ?.then(() => {
+        if (!cancelled) measureBracket(activeKey);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', onResize);
+    };
   }, [activeKey, measureBracket]);
 
   const clearActive = useCallback(() => {
@@ -165,9 +174,11 @@ export function IdentityHighlightCard() {
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [activeKey, clearActive]);
 
-  // Clean up clipboard feedback timer on unmount
+  // Clean up clipboard feedback timer & track mount state on unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
@@ -190,11 +201,12 @@ export function IdentityHighlightCard() {
       }
       if (item.copyText) {
         const ok = await copyToClipboard(item.copyText);
-        if (!ok) return;
+        if (!ok || !mountedRef.current) return;
         setCopiedKey(item.key);
         if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = window.setTimeout(() => {
-          setCopiedKey(null);
+          if (mountedRef.current) setCopiedKey(null);
+          copyTimerRef.current = null;
         }, 1500);
       }
     },

@@ -48,6 +48,7 @@ export const RealStreetMap = memo(function RealStreetMap({
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const focusLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const activeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  const lastFittedKeyRef = useRef<string>('');
   const paddingRef = useRef({ left: leftPaddingPx, bottom: bottomPaddingPx, minimal: mapStyle === 'minimal' });
   paddingRef.current = { left: leftPaddingPx, bottom: bottomPaddingPx, minimal: mapStyle === 'minimal' };
   const hasFittedOnceRef = useRef(false);
@@ -105,6 +106,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       ro.disconnect();
       tileLayerRef.current = null;
       activeBoundsRef.current = null;
+      lastFittedKeyRef.current = '';
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
@@ -130,18 +132,31 @@ export const RealStreetMap = memo(function RealStreetMap({
           : ESRI_LIGHT_GRAY_URL
         : OSM_TILE_URL;
 
+    let cancelled = false;
     let tileErrors = 0;
     const layer = L.tileLayer(url, {
       attribution: mapStyle === 'minimal' ? ESRI_ATTR : TILE_ATTR,
       maxZoom: mapStyle === 'minimal' ? 16 : 19,
     });
     layer.on('tileerror', () => {
+      if (cancelled) return;
       tileErrors += 1;
       if (tileErrors >= 4) setTileOffline(true);
     });
-    layer.on('tileload', () => setTileOffline(false));
+    layer.on('tileload', () => {
+      if (!cancelled) setTileOffline(false);
+    });
     layer.addTo(map);
     tileLayerRef.current = layer;
+
+    return () => {
+      cancelled = true;
+      layer.off();
+      if (mapRef.current && tileLayerRef.current === layer) {
+        mapRef.current.removeLayer(layer);
+        tileLayerRef.current = null;
+      }
+    };
   }, [theme, mapStyle]);
 
   useEffect(() => {
@@ -245,41 +260,45 @@ export const RealStreetMap = memo(function RealStreetMap({
       }
 
       const bounds = activePoly.getBounds();
+      const fitKey = `${focusedRun.id}|${leftPaddingPx}|${bottomPaddingPx}|${mapStyle}`;
       if (bounds.isValid()) {
         activeBoundsRef.current = bounds;
-        map.whenReady(() => {
-          map.invalidateSize();
-          const prefersReduced =
-            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-          if (isMinimal) {
-            const shouldAnimate = hasFittedOnceRef.current && !prefersReduced;
-            hasFittedOnceRef.current = true;
-            map.fitBounds(bounds, {
-              paddingTopLeft: [leftPaddingPx, 18],
-              paddingBottomRight: [20, bottomPaddingPx],
-              animate: shouldAnimate,
-              duration: shouldAnimate ? 0.45 : 0,
-              maxZoom: 15,
-            });
-          } else {
-            hasFittedOnceRef.current = true;
-            if (prefersReduced) {
+        if (lastFittedKeyRef.current !== fitKey) {
+          lastFittedKeyRef.current = fitKey;
+          map.whenReady(() => {
+            map.invalidateSize();
+            const prefersReduced =
+              window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+            if (isMinimal) {
+              const shouldAnimate = hasFittedOnceRef.current && !prefersReduced;
+              hasFittedOnceRef.current = true;
               map.fitBounds(bounds, {
-                paddingTopLeft: [leftPaddingPx, 36],
-                paddingBottomRight: [36, bottomPaddingPx],
-                animate: false,
+                paddingTopLeft: [leftPaddingPx, 18],
+                paddingBottomRight: [20, bottomPaddingPx],
+                animate: shouldAnimate,
+                duration: shouldAnimate ? 0.45 : 0,
                 maxZoom: 15,
               });
             } else {
-              map.flyToBounds(bounds, {
-                paddingTopLeft: [leftPaddingPx, 36],
-                paddingBottomRight: [36, bottomPaddingPx],
-                duration: 0.85,
-                maxZoom: 15,
-              });
+              hasFittedOnceRef.current = true;
+              if (prefersReduced) {
+                map.fitBounds(bounds, {
+                  paddingTopLeft: [leftPaddingPx, 36],
+                  paddingBottomRight: [36, bottomPaddingPx],
+                  animate: false,
+                  maxZoom: 15,
+                });
+              } else {
+                map.flyToBounds(bounds, {
+                  paddingTopLeft: [leftPaddingPx, 36],
+                  paddingBottomRight: [36, bottomPaddingPx],
+                  duration: 0.85,
+                  maxZoom: 15,
+                });
+              }
             }
-          }
-        });
+          });
+        }
       }
     } else if (allBounds.isValid()) {
       activeBoundsRef.current = allBounds;

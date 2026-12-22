@@ -19,6 +19,7 @@ import {
 import type { MarathonPb, RunActivity, ThemeMode } from '../types/run';
 import type { MonthlyBucket, SeasonStats } from '../utils/storyInsights';
 import {
+  RUN_TYPE_LABEL_ZH,
   formatDistance,
   formatDurationClock,
   formatPace,
@@ -71,15 +72,6 @@ interface MotionBentoStageProps {
   onToggleTheme: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
 }
-
-const RUN_TYPE_LABEL: Record<NonNullable<RunActivity['runType']>, string> = {
-  easy: '轻松跑',
-  tempo: '节奏跑',
-  interval: '间歇跑',
-  long: '长距离',
-  race: '比赛',
-  trail: '越野跑',
-};
 
 const PLATE_META: { id: string; label: string }[] = [
   { id: 'nav', label: 'Card' },
@@ -139,6 +131,7 @@ export function MotionBentoStage({
     const debugOverlayRef = useRef<PhysicsDebugOverlayHandle | null>(null);
     const engineRef = useRef<StagePhysicsEngine | null>(null);
     const wireframeVisibleRef = useRef(false);
+    const triggerGenRef = useRef(0);
 
     const [isAnimating, setIsAnimating] = useState(false);
     const [showWireframe, setShowWireframe] = useState(false);
@@ -160,17 +153,6 @@ export function MotionBentoStage({
       return () => window.removeEventListener('scroll', onScroll);
     }, []);
 
-    useLayoutEffect(() => {
-      const update = () => {
-        setIsCompactViewport(window.innerWidth < 640);
-      };
-      update();
-      window.addEventListener('resize', update, { passive: true });
-      return () => {
-        window.removeEventListener('resize', update);
-      };
-    }, []);
-
     const clearPlateTransforms = useCallback(() => {
       for (const meta of PLATE_META) {
         const el = plateRefs.current[meta.id];
@@ -181,6 +163,26 @@ export function MotionBentoStage({
         el.style.pointerEvents = '';
       }
     }, []);
+
+    useLayoutEffect(() => {
+      const update = () => {
+        setIsCompactViewport(window.innerWidth < 640);
+        // Stop active rigid-body flight on viewport resize so plates never snap to stale pre-resize coordinates
+        if (engineRef.current?.isRunning()) {
+          triggerGenRef.current += 1;
+          engineRef.current.stop();
+          clearPlateTransforms();
+          wireframeVisibleRef.current = false;
+          setShowWireframe(false);
+          setIsAnimating(false);
+        }
+      };
+      update();
+      window.addEventListener('resize', update, { passive: true });
+      return () => {
+        window.removeEventListener('resize', update);
+      };
+    }, [clearPlateTransforms]);
 
     const applyPhysicsFrame = useCallback(
       (nextFrame: PhysicsFrame) => {
@@ -277,8 +279,9 @@ export function MotionBentoStage({
           onEmptySwap?.();
           return;
         }
+        const myGen = ++triggerGenRef.current;
         const engine = await ensurePhysicsEngine();
-        if (!engine || !stageRef.current) {
+        if (myGen !== triggerGenRef.current || !engine || !stageRef.current) {
           onEmptySwap?.();
           return;
         }
@@ -318,7 +321,7 @@ export function MotionBentoStage({
       monthlyBuckets[0];
 
     const displayRunType = displayRun?.runType
-      ? RUN_TYPE_LABEL[displayRun.runType]
+      ? RUN_TYPE_LABEL_ZH[displayRun.runType]
       : displayRun && displayRun.distanceKm >= 16
         ? '长距离'
         : '跑步';

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown } from 'lucide-react';
 import type { RunActivity, ThemeMode } from '../types/run';
 import {
+  RUN_TYPE_LABEL_ZH,
   formatDistance,
   formatDurationClock,
   formatPace,
@@ -36,17 +37,8 @@ function compareNullableNumber(
   return dir === 'desc' ? -diff : diff;
 }
 
-const RUN_TYPE_ZH: Record<NonNullable<RunActivity['runType']>, string> = {
-  easy: '轻松跑',
-  tempo: '节奏跑',
-  interval: '间歇跑',
-  long: '长距离',
-  race: '比赛',
-  trail: '越野跑',
-};
-
 function inferRunTypeLabel(run: RunActivity): string {
-  if (run.runType && RUN_TYPE_ZH[run.runType]) return RUN_TYPE_ZH[run.runType];
+  if (run.runType && RUN_TYPE_LABEL_ZH[run.runType]) return RUN_TYPE_LABEL_ZH[run.runType];
   if (run.distanceKm >= 41.5) return '全马';
   if (run.distanceKm >= 20.8 && run.distanceKm <= 22.5) return '半马';
   if (run.distanceKm >= 16) return '长距离';
@@ -316,7 +308,7 @@ export function CircuitLogSection({
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={idx}
-                className="px-4 sm:px-6 min-[1100px]:px-7 py-4 flex items-center gap-4"
+                className="px-4 sm:max-[1099px]:px-6 min-[1100px]:px-7 py-4 flex items-center gap-4"
               >
                 <div
                   className="w-12 h-11 rounded-[6px] shrink-0"
