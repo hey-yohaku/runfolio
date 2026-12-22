@@ -203,11 +203,11 @@
 }
 
 [data-theme="light"] .map-style-minimal .leaflet-tile-pane {
-  filter: contrast(1.12) brightness(1.03);
+  filter: contrast(2.15) brightness(0.92);
 }
 
 [data-theme="dark"] .map-style-minimal .leaflet-tile-pane {
-  filter: contrast(1.08) brightness(0.82);
+  filter: contrast(1.35) brightness(0.84);
 }
 
 .leaflet-control-attribution {
@@ -329,6 +329,66 @@
   -webkit-backdrop-filter: blur(2.5px);
   mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
   -webkit-mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
+}
+
+/* Plate 7: Dual-panel triangular V-notch ticket cut (top & bottom apex at vertical tear seam) */
+@media (min-width: 640px) {
+  .plate-ticket-notch {
+    clip-path: polygon(
+      0 0,
+      calc(50% - 14px) 0,
+      50% 14px,
+      calc(50% + 14px) 0,
+      100% 0,
+      100% 100%,
+      calc(50% + 14px) 100%,
+      50% calc(100% - 14px),
+      calc(50% - 14px) 100%,
+      0 100%
+    );
+  }
+}
+
+/* Plate 7 Left Map: Horizontal Left-to-Right Progressive Blur behind telemetry numerals */
+.map-progressive-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-pblur-1 {
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(to right, black 34%, transparent 56%);
+  -webkit-mask-image: linear-gradient(to right, black 34%, transparent 56%);
+}
+
+.map-pblur-2 {
+  backdrop-filter: blur(2.2px);
+  -webkit-backdrop-filter: blur(2.2px);
+  mask-image: linear-gradient(to right, black 26%, transparent 48%);
+  -webkit-mask-image: linear-gradient(to right, black 26%, transparent 48%);
+}
+
+.map-pblur-3 {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(to right, black 18%, transparent 40%);
+  -webkit-mask-image: linear-gradient(to right, black 18%, transparent 40%);
+}
+
+.map-pblur-4 {
+  backdrop-filter: blur(6.5px);
+  -webkit-backdrop-filter: blur(6.5px);
+  mask-image: linear-gradient(to right, black 10%, transparent 32%);
+  -webkit-mask-image: linear-gradient(to right, black 10%, transparent 32%);
+}
+
+.map-pblur-5 {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to right, black 4%, transparent 22%);
+  -webkit-mask-image: linear-gradient(to right, black 4%, transparent 22%);
 }
 
 /* Crisp scrollbar */

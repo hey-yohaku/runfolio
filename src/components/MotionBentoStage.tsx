@@ -753,166 +753,190 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
 
           {/* -----------------------------------------------------------------
               PLATE 7: WIDE CANTILEVERED DUAL-PANEL RUN & REAL MAP PLATE
-              Left half: Real Shanghai Street Map + DINish Distance + Telemetry
-              Vertical Periwinkle Dashed Perforated Seam
-              Right half: 4 Corridor Pills + Search / Replay Action Box
+              Left half: Full-bleed Architectural Street Map + Horizontal Progressive Blur + DINish Metric
+              Center: Top & Bottom 45° Ticket V-Notches + Tip-to-Tip Vertical Dashed Periwinkle Seam
+              Right half: 4 City Pills + Search Action Box
               ----------------------------------------------------------------- */}
           <div
             ref={(el) => {
               plateRefs.current.run = el;
             }}
             style={{
-              backgroundColor: 'var(--surface)',
-              borderColor: 'var(--line)',
-              boxShadow: 'var(--plate-shadow)',
+              filter:
+                theme === 'light'
+                  ? 'drop-shadow(0 1px 2px rgba(17, 18, 20, 0.06))'
+                  : 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
               ...getPlateTransform('run'),
             }}
-            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] rounded-[4px] border overflow-hidden grid grid-cols-1 sm:grid-cols-12"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
-            {/* Left Half: Latest Single Run Minimalist Street Map + Oversized DINish Metric (1:1 Dribbble replica) */}
-            <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[182px] sm:max-[1099px]:min-h-[176px]">
-              <div className="absolute inset-0 z-0 overflow-hidden">
-                <RealStreetMap
-                  runs={displayRun ? [displayRun] : []}
-                  focusedRun={displayRun}
-                  highlightedRunIds={highlightedRunIds}
-                  theme={theme}
-                  mapStyle="minimal"
-                  interactive={false}
-                  dragEnabled={false}
-                  showZoomControl={false}
-                  showAttribution={false}
-                  leftPaddingPx={isCompactViewport ? 116 : 136}
-                  bottomPaddingPx={22}
-                />
-              </div>
-
-              {/* Smooth left gradient scrim so giant metric floats effortlessly over pale architectural streets */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--line)',
+              }}
+              className="plate-ticket-notch relative w-full h-full rounded-[4px] border sm:border-0 overflow-hidden grid grid-cols-1 sm:grid-cols-12"
+            >
+              {/* Tip-to-tip Vertical Perforated Periwinkle Tear Seam connecting top & bottom V-notches */}
               <div
-                className="pointer-events-none absolute inset-y-0 left-0 w-48 z-10"
-                style={{
-                  background:
-                    theme === 'light'
-                      ? 'linear-gradient(90deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.88) 54%, rgba(255,255,255,0) 100%)'
-                      : 'linear-gradient(90deg, rgba(22,24,31,0.98) 0%, rgba(22,24,31,0.88) 54%, rgba(22,24,31,0) 100%)',
-                }}
+                className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-[14px] bottom-[14px] z-30 border-l-[1.5px] border-dashed"
+                style={{ borderColor: 'var(--iris)' }}
+                aria-hidden="true"
               />
 
-              <div className="relative z-20 h-full px-4 py-3.5 flex flex-col justify-between pointer-events-none">
-                {/* Top-left duration clock + muted date (echoing `00:12:48.324`) */}
-                <div className="font-din text-[11px] font-semibold tracking-[0.02em]">
-                  <span style={{ color: 'var(--ink)' }}>
-                    {displayRun ? formatDurationClock(displayRun.durationSec) : '00:00:00'}
-                  </span>
-                  {displayRun && (
-                    <span className="ml-1" style={{ color: 'var(--ink-muted)' }}>
-                      · {displayRun.date.slice(5).replace('-', '.')}
-                    </span>
-                  )}
+              {/* Left Half: Full-Bleed Architectural Street Map + Left-to-Right Progressive Blur + DINish Telemetry */}
+              <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[182px] sm:max-[1099px]:min-h-[176px]">
+                <div className="absolute inset-0 z-0 overflow-hidden">
+                  <RealStreetMap
+                    runs={displayRun ? [displayRun] : []}
+                    focusedRun={displayRun}
+                    highlightedRunIds={highlightedRunIds}
+                    theme={theme}
+                    mapStyle="minimal"
+                    interactive={false}
+                    dragEnabled={false}
+                    showZoomControl={false}
+                    showAttribution={false}
+                    leftPaddingPx={isCompactViewport ? 116 : 136}
+                    bottomPaddingPx={22}
+                  />
                 </div>
 
-                {/* Giant crisp single-run distance (echoing `16 mi`) */}
-                <div className="my-auto pt-1 flex items-baseline gap-1">
-                  <span
-                    className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
+                {/* Horizontal Left-to-Right 5-Layer Progressive Blur over live street blocks */}
+                <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
+                  <div className="map-progressive-layer map-pblur-1" />
+                  <div className="map-progressive-layer map-pblur-2" />
+                  <div className="map-progressive-layer map-pblur-3" />
+                  <div className="map-progressive-layer map-pblur-4" />
+                  <div className="map-progressive-layer map-pblur-5" />
+                  {/* Whisper-light translucent veil so blurred map blocks stay visible while text stays razor-sharp */}
+                  <div
+                    className="absolute inset-y-0 left-0 w-[62%]"
+                    style={{
+                      background:
+                        theme === 'light'
+                          ? 'linear-gradient(90deg, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.22) 55%, rgba(255,255,255,0) 100%)'
+                          : 'linear-gradient(90deg, rgba(22,24,31,0.52) 0%, rgba(22,24,31,0.24) 55%, rgba(22,24,31,0) 100%)',
+                    }}
+                  />
+                </div>
+
+                <div className="relative z-20 h-full px-4 py-3.5 flex flex-col justify-between pointer-events-none">
+                  {/* Top-left duration clock + muted date (echoing `00:12:48.324`) */}
+                  <div className="font-din text-[11px] font-semibold tracking-[0.02em]">
+                    <span style={{ color: 'var(--ink)' }}>
+                      {displayRun ? formatDurationClock(displayRun.durationSec) : '00:00:00'}
+                    </span>
+                    {displayRun && (
+                      <span className="ml-1" style={{ color: 'var(--ink-secondary)' }}>
+                        · {displayRun.date.slice(5).replace('-', '.')}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Giant crisp single-run distance (echoing `16 mi`) */}
+                  <div className="my-auto pt-1 flex items-baseline gap-1">
+                    <span
+                      className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
+                      style={{ color: 'var(--ink)' }}
+                    >
+                      {displayRun ? formatDistance(displayRun.distanceKm, 1) : formatDistance(stats.totalDistanceKm, 1)}
+                    </span>
+                    <span
+                      className="font-din text-xs font-semibold"
+                      style={{ color: 'var(--ink-secondary)' }}
+                    >
+                      km
+                    </span>
+                  </div>
+
+                  {/* Bottom telemetry strip (echoing `♥ 155  👟 9:15 /mi  🔥 125 CAL`) */}
+                  <div
+                    className="flex items-center gap-3.5 font-din text-[11px] font-semibold"
                     style={{ color: 'var(--ink)' }}
                   >
-                    {displayRun ? formatDistance(displayRun.distanceKm, 1) : formatDistance(stats.totalDistanceKm, 1)}
-                  </span>
-                  <span
-                    className="font-din text-xs font-semibold"
-                    style={{ color: 'var(--ink-secondary)' }}
+                    {displayRun?.avgHr && (
+                      <span className="inline-flex items-center gap-1">
+                        <Heart className="w-3 h-3 fill-current" />
+                        <span>{displayRun.avgHr}</span>
+                      </span>
+                    )}
+                    {displayRun && (
+                      <span className="inline-flex items-center gap-1">
+                        <Footprints className="w-3 h-3" />
+                        <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
+                      </span>
+                    )}
+                    {displayRun?.elevationGainM !== undefined && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mountain className="w-3 h-3" />
+                        <span>+{displayRun.elevationGainM}m</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Half: Corridor Chips + Search Box (padded slightly inward from V-notch apex) */}
+              <div
+                className="sm:col-span-6 p-3.5 sm:pl-6 sm:pr-4 sm:py-4 border-t sm:border-t-0 border-dashed flex flex-col justify-between gap-2.5"
+                style={{ borderColor: 'var(--iris)' }}
+              >
+                {/* 4 Stacked Corridor / City Filter Tags (echoing the 4 prompt chips in Dribbble!) */}
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="常跑城市快速切换">
+                  {stats.sectors.map((sec) => {
+                    const active = activeSectorKey === sec.key;
+                    return (
+                      <button
+                        key={sec.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onSelectSector(active ? null : sec)}
+                        className="px-2.5 py-1.5 rounded-[3px] border text-xs font-cjk transition-colors cursor-pointer whitespace-nowrap"
+                        style={{
+                          backgroundColor: active ? 'var(--iris-bright)' : 'var(--surface)',
+                          borderColor: active ? 'var(--iris-bright)' : 'var(--line-strong)',
+                          color: active ? '#ffffff' : 'var(--ink)',
+                        }}
+                      >
+                        {sec.name}{' '}
+                        <span className="font-din opacity-80">{formatDistance(sec.totalKm, 0)}km</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Search Input + Solid Periwinkle Action Square (echoing "Ask anything" + [↑]) */}
+                <div className="flex items-stretch gap-1.5">
+                  <input
+                    type="text"
+                    value={quickQuery}
+                    onChange={(e) => setQuickQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleQuickAction();
+                    }}
+                    aria-label="搜路线名或日期"
+                    placeholder="搜路线名或日期…"
+                    className="flex-1 min-h-[42px] px-3 rounded-[4px] border text-xs font-cjk bg-transparent outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--iris)]"
+                    style={{
+                      borderColor: 'var(--line-strong)',
+                      color: 'var(--ink)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickAction}
+                    aria-label={quickQuery.trim() ? '搜索跑步记录' : '跳转查看全部跑步记录'}
+                    title={quickQuery.trim() ? '搜索记录' : '查看全部跑步记录'}
+                    className="w-11 min-h-[42px] rounded-[4px] inline-flex items-center justify-center shrink-0 cursor-pointer transition-opacity hover:opacity-95"
+                    style={{
+                      backgroundColor: 'var(--iris-bright)',
+                      color: '#ffffff',
+                    }}
                   >
-                    km
-                  </span>
+                    <ArrowUp className="w-4 h-4 rotate-45" />
+                  </button>
                 </div>
-
-                {/* Bottom telemetry strip (echoing `♥ 155  👟 9:15 /mi  🔥 125 CAL`) */}
-                <div
-                  className="flex items-center gap-3.5 font-din text-[11px] font-semibold"
-                  style={{ color: 'var(--ink)' }}
-                >
-                  {displayRun?.avgHr && (
-                    <span className="inline-flex items-center gap-1">
-                      <Heart className="w-3 h-3 fill-current" />
-                      <span>{displayRun.avgHr}</span>
-                    </span>
-                  )}
-                  {displayRun && (
-                    <span className="inline-flex items-center gap-1">
-                      <Footprints className="w-3 h-3" />
-                      <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
-                    </span>
-                  )}
-                  {displayRun?.elevationGainM !== undefined && (
-                    <span className="inline-flex items-center gap-1">
-                      <Mountain className="w-3 h-3" />
-                      <span>+{displayRun.elevationGainM}m</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Right Half: Perforated Vertical Periwinkle Seam + Corridor Chips + Search Box */}
-            <div
-              className="sm:col-span-6 p-3.5 sm:p-4 border-t sm:border-t-0 sm:border-l border-dashed flex flex-col justify-between gap-2.5"
-              style={{ borderColor: 'var(--iris)' }}
-            >
-              {/* 4 Stacked Corridor / City Filter Tags (echoing the 4 prompt chips in Dribbble!) */}
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="常跑城市快速切换">
-                {stats.sectors.map((sec) => {
-                  const active = activeSectorKey === sec.key;
-                  return (
-                    <button
-                      key={sec.key}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onSelectSector(active ? null : sec)}
-                      className="px-2.5 py-1.5 rounded-[3px] border text-xs font-cjk transition-colors cursor-pointer whitespace-nowrap"
-                      style={{
-                        backgroundColor: active ? 'var(--iris-bright)' : 'var(--surface)',
-                        borderColor: active ? 'var(--iris-bright)' : 'var(--line-strong)',
-                        color: active ? '#ffffff' : 'var(--ink)',
-                      }}
-                    >
-                      {sec.name}{' '}
-                      <span className="font-din opacity-80">{formatDistance(sec.totalKm, 0)}km</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Search / Replay Input + Solid Periwinkle Action Square (echoing "Ask anything" + [↑]) */}
-              <div className="flex items-stretch gap-1.5">
-                <input
-                  type="text"
-                  value={quickQuery}
-                  onChange={(e) => setQuickQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleQuickAction();
-                  }}
-                  aria-label="搜路线名或日期"
-                  placeholder="搜路线名或日期…"
-                  className="flex-1 min-h-[42px] px-3 rounded-[4px] border text-xs font-cjk bg-transparent outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--iris)]"
-                  style={{
-                    borderColor: 'var(--line-strong)',
-                    color: 'var(--ink)',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleQuickAction}
-                  aria-label={quickQuery.trim() ? '搜索跑步记录' : '跳转查看全部跑步记录'}
-                  title={quickQuery.trim() ? '搜索记录' : '查看全部跑步记录'}
-                  className="w-11 min-h-[42px] rounded-[4px] inline-flex items-center justify-center shrink-0 cursor-pointer transition-opacity hover:opacity-95"
-                  style={{
-                    backgroundColor: 'var(--iris-bright)',
-                    color: '#ffffff',
-                  }}
-                >
-                  <ArrowUp className="w-4 h-4 rotate-45" />
-                </button>
               </div>
             </div>
           </div>
