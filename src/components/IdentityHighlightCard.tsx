@@ -12,7 +12,7 @@ interface IdentityItem {
 }
 
 const IDENTITY_NAME = 'gavin';
-const IDENTITY_DOMAIN = 'atgavin.cv';
+const IDENTITY_DOMAIN = 'run.atgavin.com';
 const IDENTITY_EMAIL = `${IDENTITY_NAME}@${IDENTITY_DOMAIN}`;
 
 const ITEMS: IdentityItem[] = [
@@ -25,8 +25,8 @@ const ITEMS: IdentityItem[] = [
   {
     key: 'website',
     label: 'Website',
-    ariaLabel: '访问主页 atgavin.cv',
-    href: 'https://atgavin.cv',
+    ariaLabel: '访问主页 run.atgavin.com',
+    href: 'https://run.atgavin.com',
   },
   {
     key: 'email',
@@ -76,7 +76,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 /**
  * Interactive identity micro-card: hovering/focusing each icon highlights the matching
- * slice of `gavin@atgavin.cv` in Periwinkle Iris and glides a GPU-composited dashed
+ * slice of `gavin@run.atgavin.com` in Periwinkle Iris and glides a GPU-composited dashed
  * architectural bracket (`transform` + `clip-path`, zero layout reflow) beneath it.
  */
 export function IdentityHighlightCard() {
@@ -248,14 +248,14 @@ export function IdentityHighlightCard() {
   return (
     <div
       ref={cardRef}
-      className="w-full h-full px-3.5 max-[639px]:py-4 sm:max-[1099px]:py-3.5 min-[1100px]:pt-3 min-[1100px]:pb-2 flex flex-col items-center justify-between"
+      className="w-full h-full px-3 max-[639px]:py-4 sm:max-[1099px]:py-3.5 min-[1100px]:pt-3 min-[1100px]:pb-2 flex flex-col items-center justify-between"
       onMouseLeave={clearActive}
     >
       {/* Unified Identity String + GPU-Composited Dashed Architectural Bracket & Caption */}
       <div className="flex flex-col items-center justify-center w-full">
         <div
           ref={textWrapRef}
-          className="relative inline-flex items-baseline font-din font-bold text-[19px] max-[1099px]:text-[21px] leading-none tracking-[-0.025em] select-text"
+          className="relative inline-flex items-baseline font-din font-bold text-[17px] max-[1099px]:text-[20px] leading-none tracking-[-0.025em] select-text whitespace-nowrap"
         >
           <span
             ref={nameRef}
