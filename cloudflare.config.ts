@@ -11,7 +11,7 @@ export default defineConfig({
 			notFoundHandling: "single-page-application",
 		},
 		domains: [
-			"run.atgavin.com",
+			"atgavin.cv",
 		],
 	},
 });
