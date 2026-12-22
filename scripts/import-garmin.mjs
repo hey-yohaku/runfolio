@@ -97,9 +97,11 @@ function parseGarminCsv(content, fileName) {
     const cadence = parseFloat(find('Avg Run Cadence', 'Cadence', '平均步频')) || 0
     const elev = parseFloat(find('Total Ascent', 'Elevation Gain', '累计爬升')) || 0
     const calories = parseFloat(find('Calories', '卡路里')) || 0
+    const parsedDate = new Date(dateStr)
+    if (Number.isNaN(parsedDate.getTime())) continue
     out.push({
       id: `csv-${path.basename(fileName)}-${dateStr}`,
-      date: new Date(dateStr).toISOString().slice(0, 19),
+      date: parsedDate.toISOString().slice(0, 19),
       name: title,
       type: inferType(title, distanceKm),
       city: '未知',
@@ -127,7 +129,7 @@ async function main() {
 
   if (files.length === 0) {
     console.log(`未在 ${RAW_DIR} 找到 .fit / .gpx / .csv 文件。`)
-    console.log('请把 Garmin Connect 导出的文件放入该目录后重试，或运行 `npm run mock:data` 生成示例数据。')
+    console.log('请把 Garmin Connect 导出的文件放入该目录后重试，或运行 `npm run sync:garmin` 直接通过 Personal API 同步。')
     return
   }
 
