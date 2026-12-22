@@ -65,6 +65,7 @@ if (isMain) {
     process.exit(0)
   }
   const slim = buildSlimActivities(raw)
+  fs.mkdirSync(path.dirname(OUT), { recursive: true })
   fs.writeFileSync(OUT, JSON.stringify(slim))
   console.log(
     `[data] slim runtime dataset -> ${path.relative(ROOT, OUT)} (${slim.length} runs, ${Math.round(fs.statSync(OUT).size / 1024)} KB)`,
