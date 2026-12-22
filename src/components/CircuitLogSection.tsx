@@ -15,10 +15,26 @@ interface CircuitLogSectionProps {
   selectedYear: string;
   onYearChange: (year: string) => void;
   runs: RunActivity[];
+  isLoading?: boolean;
   theme: ThemeMode;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
+
+function compareNullableNumber(
+  aVal: number | undefined,
+  bVal: number | undefined,
+  dir: 'asc' | 'desc'
+): number {
+  const aMissing = aVal === undefined || aVal === null || !Number.isFinite(aVal);
+  const bMissing = bVal === undefined || bVal === null || !Number.isFinite(bVal);
+  if (aMissing && bMissing) return 0;
+  // Always sink missing telemetry to the bottom regardless of sort direction
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  const diff = aVal - bVal;
+  return dir === 'desc' ? -diff : diff;
+}
 
 const RUN_TYPE_ZH: Record<NonNullable<RunActivity['runType']>, string> = {
   easy: '轻松跑',
@@ -44,6 +60,7 @@ export function CircuitLogSection({
   selectedYear,
   onYearChange,
   runs,
+  isLoading = false,
   theme,
 }: CircuitLogSectionProps) {
   const [visibleCount, setVisibleCount] = useState(12);
@@ -109,35 +126,39 @@ export function CircuitLogSection({
 
   const sortedRuns = useMemo(() => {
     return [...runs].sort((a, b) => {
-      let diff = 0;
       switch (sortKey) {
-        case 'date':
-          diff = a.startedAt.localeCompare(b.startedAt);
-          break;
+        case 'date': {
+          const diff = a.startedAt.localeCompare(b.startedAt);
+          return sortDir === 'desc' ? -diff : diff;
+        }
         case 'distance':
-          diff = a.distanceKm - b.distanceKm;
-          break;
+          return compareNullableNumber(a.distanceKm, b.distanceKm, sortDir);
         case 'pace':
-          diff = a.paceSecPerKm - b.paceSecPerKm;
-          break;
+          return compareNullableNumber(
+            a.paceSecPerKm > 0 ? a.paceSecPerKm : undefined,
+            b.paceSecPerKm > 0 ? b.paceSecPerKm : undefined,
+            sortDir
+          );
         case 'duration':
-          diff = a.durationSec - b.durationSec;
-          break;
+          return compareNullableNumber(a.durationSec, b.durationSec, sortDir);
         case 'hr':
-          diff = (a.avgHr ?? 0) - (b.avgHr ?? 0);
-          break;
+          return compareNullableNumber(a.avgHr, b.avgHr, sortDir);
         case 'cadence':
-          diff = (a.cadence ?? 0) - (b.cadence ?? 0);
-          break;
+          return compareNullableNumber(a.cadence, b.cadence, sortDir);
         case 'elevation':
-          diff = (a.elevationGainM ?? 0) - (b.elevationGainM ?? 0);
-          break;
+          return compareNullableNumber(a.elevationGainM, b.elevationGainM, sortDir);
       }
-      return sortDir === 'desc' ? -diff : diff;
     });
   }, [runs, sortKey, sortDir]);
 
-  const shown = sortedRuns.slice(0, visibleCount);
+  const shown = useMemo(() => sortedRuns.slice(0, visibleCount), [sortedRuns, visibleCount]);
+  const routeSvgById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const run of shown) {
+      map.set(run.id, projectGpsToSvgPath(run.gpsPoints, 46, 32, 5).d);
+    }
+    return map;
+  }, [shown]);
   const strokeColor = theme === 'dark' ? '#7c85f2' : '#525bce';
 
   const renderSortHeader = (
@@ -262,24 +283,102 @@ export function CircuitLogSection({
 
         {/* Desktop 8-Column Header (≥1100px where full 1060px table fits without cramping) */}
         <div
+          role="row"
           className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-3.5 border-b"
           style={{
             borderColor: 'var(--line)',
             color: 'var(--ink-secondary)',
           }}
         >
-          <div className="flex items-center">{renderSortHeader('date', '日期 / 时间', 'left')}</div>
-          <div className="text-xs font-cjk font-medium">活动</div>
-          <div className="flex justify-end">{renderSortHeader('distance', '距离')}</div>
-          <div className="flex justify-end">{renderSortHeader('pace', '配速')}</div>
-          <div className="flex justify-end">{renderSortHeader('duration', '用时')}</div>
-          <div className="flex justify-end">{renderSortHeader('hr', '心率')}</div>
-          <div className="flex justify-end">{renderSortHeader('cadence', '步频')}</div>
-          <div className="flex justify-end">{renderSortHeader('elevation', '爬升')}</div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'date' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex items-center"
+          >
+            {renderSortHeader('date', '日期 / 时间', 'left')}
+          </div>
+          <div role="columnheader" className="text-xs font-cjk font-medium">
+            活动
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'distance' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('distance', '距离')}
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'pace' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('pace', '配速')}
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'duration' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('duration', '用时')}
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'hr' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('hr', '心率')}
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'cadence' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('cadence', '步频')}
+          </div>
+          <div
+            role="columnheader"
+            aria-sort={sortKey === 'elevation' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+            className="flex justify-end"
+          >
+            {renderSortHeader('elevation', '爬升')}
+          </div>
         </div>
 
-        {/* Empty State or Run Rows */}
-        {shown.length === 0 ? (
+        {/* Loading Placeholders, Empty State, or Run Rows */}
+        {isLoading ? (
+          <div
+            className="divide-y rounded-b-[5px] overflow-hidden"
+            style={{ borderColor: 'var(--line)' }}
+            aria-busy="true"
+            aria-label="正在加载跑步记录"
+          >
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="px-4 sm:px-6 min-[1100px]:px-7 py-4 flex items-center gap-4"
+              >
+                <div
+                  className="w-12 h-11 rounded-[6px] shrink-0"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                />
+                <div className="flex-1 flex flex-col gap-2">
+                  <div
+                    className="h-3.5 w-36 rounded-[3px]"
+                    style={{ backgroundColor: 'var(--surface-subtle)' }}
+                  />
+                  <div
+                    className="h-3 w-24 rounded-[3px]"
+                    style={{ backgroundColor: 'var(--surface-subtle)' }}
+                  />
+                </div>
+                <div
+                  className="h-4 w-16 rounded-[3px] shrink-0"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                />
+              </div>
+            ))}
+          </div>
+        ) : shown.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-cjk m-0" style={{ color: 'var(--ink-secondary)' }}>
               当前年份暂无跑步记录。
@@ -288,7 +387,7 @@ export function CircuitLogSection({
         ) : (
           <div className="divide-y rounded-b-[5px] overflow-hidden" style={{ borderColor: 'var(--line)' }}>
             {shown.map((run) => {
-              const svg = projectGpsToSvgPath(run.gpsPoints, 46, 32, 5);
+              const svgPath = routeSvgById.get(run.id) ?? '';
               const dateDot = run.date.replace(/-/g, '.');
               const weekday = formatWeekdayZh(run.date);
               const timeOfDay = formatTimeOfDay(run.startedAt);
@@ -324,9 +423,9 @@ export function CircuitLogSection({
                         aria-hidden="true"
                       >
                         <svg viewBox="0 0 46 32" className="w-11 h-8 overflow-visible">
-                          {svg.d ? (
+                          {svgPath ? (
                             <path
-                              d={svg.d}
+                              d={svgPath}
                               fill="none"
                               stroke={strokeColor}
                               strokeWidth="2"
@@ -408,9 +507,9 @@ export function CircuitLogSection({
                       aria-hidden="true"
                     >
                       <svg viewBox="0 0 46 32" className="w-10 h-7 overflow-visible">
-                        {svg.d ? (
+                        {svgPath ? (
                           <path
-                            d={svg.d}
+                            d={svgPath}
                             fill="none"
                             stroke={strokeColor}
                             strokeWidth="2"

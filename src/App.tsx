@@ -66,14 +66,14 @@ export function App() {
     [dataset.runs]
   );
 
+  const allStats = useMemo(() => computeSeasonStats(dataset.runs), [dataset.runs]);
+
   const filteredRuns = useMemo(() => {
     if (selectedYear === 'ALL') return dataset.runs;
     return dataset.runs.filter((r) => r.date.startsWith(selectedYear));
   }, [dataset.runs, selectedYear]);
 
-  const stats = useMemo(() => computeSeasonStats(filteredRuns), [filteredRuns]);
-
-  const chartYear = selectedYear === 'ALL' ? (availableYears[0] ?? '2026') : selectedYear;
+  const chartYear = availableYears[0] ?? '2026';
   const chartYearStats = useMemo(() => {
     const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
     return computeSeasonStats(yearRuns);
@@ -88,7 +88,6 @@ export function App() {
     (nextYear: string) => {
       if (nextYear === selectedYear) return;
       setSelectedYear(nextYear);
-      setFocusedRun(null);
     },
     [selectedYear]
   );
@@ -105,8 +104,8 @@ export function App() {
           monthlyBuckets={chartYearStats.months}
           peakMonthIndex={chartYearStats.peakMonthIndex}
           athlete={dataset.athlete}
-          runs={filteredRuns}
-          stats={stats}
+          runs={dataset.runs}
+          stats={allStats}
           marathonPb={marathonPb}
           focusedRun={focusedRun}
           isLoading={isLoading}
@@ -120,6 +119,7 @@ export function App() {
           selectedYear={selectedYear}
           onYearChange={handleYearChange}
           runs={filteredRuns}
+          isLoading={isLoading}
           theme={theme}
         />
       </main>

@@ -95,6 +95,7 @@ export function IdentityHighlightCard() {
   const atRef = useRef<HTMLSpanElement | null>(null);
   const domainRef = useRef<HTMLSpanElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const lastPointerTypeRef = useRef<string>('mouse');
 
   const measureBracket = useCallback((key: IdentityKey | null) => {
     if (!key) return;
@@ -172,6 +173,11 @@ export function IdentityHighlightCard() {
 
   const handleAction = useCallback(
     async (item: IdentityItem) => {
+      // On touchscreens (no hover), first tap previews the purple highlight + bracket; second tap triggers link/copy
+      if (lastPointerTypeRef.current === 'touch' && activeKey !== item.key) {
+        handleSelect(item.key);
+        return;
+      }
       handleSelect(item.key);
       if (item.href) {
         window.open(item.href, '_blank', 'noopener,noreferrer');
@@ -187,7 +193,7 @@ export function IdentityHighlightCard() {
         }, 1500);
       }
     },
-    [handleSelect]
+    [activeKey, handleSelect]
   );
 
   const isHighlighted = (segment: 'name' | 'at' | 'domain'): boolean => {
@@ -316,10 +322,15 @@ export function IdentityHighlightCard() {
               key={item.key}
               type="button"
               aria-label={item.ariaLabel}
-              onMouseEnter={() => handleSelect(item.key)}
+              onPointerDown={(e) => {
+                lastPointerTypeRef.current = e.pointerType;
+              }}
+              onMouseEnter={() => {
+                if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
+              }}
               onFocus={() => handleSelect(item.key)}
               onBlur={() => setActiveKey(null)}
-              onClick={() => handleAction(item)}
+              onClick={() => void handleAction(item)}
               className="w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]"
               style={{
                 color: isCurrent ? 'var(--ink)' : 'var(--ink-muted)',

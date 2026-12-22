@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,19 +23,28 @@ import {
   formatPace,
   projectGpsToSvgPath,
 } from '../utils/format';
-import {
+import type {
+  PhysicsFrame,
+  PlateRect,
   StagePhysicsEngine,
-  type PhysicsFrame,
-  type PlateRect,
 } from '../physics/stagePhysics';
 import { MotionMark } from './MotionMark';
 import { RealStreetMap } from './RealStreetMap';
 import { IdentityHighlightCard } from './IdentityHighlightCard';
-import {
-  PhysicsDebugOverlay,
-  type PhysicsDebugOverlayHandle,
-} from './PhysicsDebugOverlay';
+import type { PhysicsDebugOverlayHandle } from './PhysicsDebugOverlay';
 import { generateTopoContours } from '../utils/topoContours';
+
+const LazyPhysicsDebugOverlay = lazy(() =>
+  import('./PhysicsDebugOverlay').then((m) => ({ default: m.PhysicsDebugOverlay }))
+);
+
+let physicsModulePromise: Promise<typeof import('../physics/stagePhysics')> | null = null;
+function loadPhysicsModule() {
+  if (!physicsModulePromise) {
+    physicsModulePromise = import('../physics/stagePhysics');
+  }
+  return physicsModulePromise;
+}
 
 const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
 
@@ -182,21 +193,33 @@ export function MotionBentoStage({
     );
 
     useEffect(() => {
-      const engine = new StagePhysicsEngine({
-        onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
-        onComplete: () => {
-          clearPlateTransforms();
-          wireframeVisibleRef.current = false;
-          setShowWireframe(false);
-          setIsAnimating(false);
-        },
-      });
-      engineRef.current = engine;
       return () => {
-        engine.stop();
+        engineRef.current?.stop();
         clearPlateTransforms();
         engineRef.current = null;
       };
+    }, [clearPlateTransforms]);
+
+    const prefetchPhysics = useCallback(() => {
+      void loadPhysicsModule();
+      void import('./PhysicsDebugOverlay');
+    }, []);
+
+    const ensurePhysicsEngine = useCallback(async (): Promise<StagePhysicsEngine | null> => {
+      if (engineRef.current) return engineRef.current;
+      const mod = await loadPhysicsModule();
+      if (!engineRef.current) {
+        engineRef.current = new mod.StagePhysicsEngine({
+          onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
+          onComplete: () => {
+            clearPlateTransforms();
+            wireframeVisibleRef.current = false;
+            setShowWireframe(false);
+            setIsAnimating(false);
+          },
+        });
+      }
+      return engineRef.current;
     }, [applyPhysicsFrame, clearPlateTransforms]);
 
     const measurePlates = useCallback((): PlateRect[] => {
@@ -222,7 +245,7 @@ export function MotionBentoStage({
     }, []);
 
     const triggerBurstDropFlyin = useCallback(
-      (onEmptySwap?: () => void) => {
+      async (onEmptySwap?: () => void) => {
         const prefersReduced =
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         if (prefersReduced) {
@@ -230,8 +253,12 @@ export function MotionBentoStage({
           return;
         }
         const stageEl = stageRef.current;
-        const engine = engineRef.current;
-        if (!stageEl || !engine) {
+        if (!stageEl) {
+          onEmptySwap?.();
+          return;
+        }
+        const engine = await ensurePhysicsEngine();
+        if (!engine || !stageRef.current) {
           onEmptySwap?.();
           return;
         }
@@ -240,7 +267,7 @@ export function MotionBentoStage({
           engine.stop();
           clearPlateTransforms();
         }
-        const stageRect = stageEl.getBoundingClientRect();
+        const stageRect = stageRef.current.getBoundingClientRect();
         setStageSize({ width: stageRect.width, height: stageRect.height });
         const plates = measurePlates();
         if (plates.length === 0) {
@@ -252,7 +279,7 @@ export function MotionBentoStage({
         setIsAnimating(true);
         engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
       },
-      [clearPlateTransforms, measurePlates]
+      [clearPlateTransforms, ensurePhysicsEngine, measurePlates]
     );
 
     const displayRun = focusedRun ?? stats.latestRun;
@@ -288,11 +315,13 @@ export function MotionBentoStage({
     }, [marathonPb]);
 
     const pbDateDot = useMemo(() => {
-      const iso = marathonPb?.date ?? stats.latestRun?.date ?? '2026-11-29';
+      if (isLoading) return '--.--.----';
+      const iso = marathonPb?.date ?? stats.latestRun?.date;
+      if (!iso) return '--.--.----';
       const parts = iso.split('-');
       if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
       return iso.replace(/-/g, '.');
-    }, [marathonPb, stats.latestRun]);
+    }, [isLoading, marathonPb, stats.latestRun]);
 
     const pbDistanceLabel = marathonPb?.distanceKm
       ? `${marathonPb.distanceKm.toFixed(3)} KM`
@@ -481,15 +510,17 @@ export function MotionBentoStage({
           ref={stageRef}
           className="relative w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] max-[1099px]:grid max-[1099px]:grid-cols-2 max-[1099px]:gap-3 sm:max-[1099px]:gap-3.5 min-[1100px]:w-[1060px] min-[1100px]:h-[740px] min-[1100px]:block overflow-visible"
         >
-          {/* Live 120Hz Box2D Wireframe Layer: shown during burst/drop, cleanly hidden on fly-in restore */}
+          {/* Live 120Hz Box2D Wireframe Layer: lazy-loaded only on CLICK · MOTION burst/drop */}
           {isAnimating && (
-            <PhysicsDebugOverlay
-              ref={debugOverlayRef}
-              width={stageSize.width}
-              height={stageSize.height}
-              theme={theme}
-              visible={showWireframe}
-            />
+            <Suspense fallback={null}>
+              <LazyPhysicsDebugOverlay
+                ref={debugOverlayRef}
+                width={stageSize.width}
+                height={stageSize.height}
+                theme={theme}
+                visible={showWireframe}
+              />
+            </Suspense>
           )}
           {/* -----------------------------------------------------------------
               PLATE 1: INTERACTIVE IDENTITY CARD (Plan A: 244×88px, top-aligned with CLICK · MOTION)
@@ -594,10 +625,16 @@ export function MotionBentoStage({
               style={{ backgroundColor: theme === 'dark' ? '#090a0c' : '#111318' }}
             >
               <div className="font-din text-xl font-bold leading-none">
-                {stats.totalElevationM.toLocaleString('en-US')} m
+                {isLoading ? '— m' : `${stats.totalElevationM.toLocaleString('en-US')} m`}
               </div>
               <div className="text-[11px] font-cjk text-white/95 mt-1">
-                累计爬升 · 连跑 <span className="font-din">{stats.longestStreakDays}</span> 天
+                {isLoading ? (
+                  '累计爬升'
+                ) : (
+                  <>
+                    累计爬升 · 连跑 <span className="font-din">{stats.longestStreakDays}</span> 天
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -706,7 +743,9 @@ export function MotionBentoStage({
           >
             <button
               type="button"
-              onClick={() => triggerBurstDropFlyin()}
+              onPointerEnter={prefetchPhysics}
+              onFocus={prefetchPhysics}
+              onClick={() => void triggerBurstDropFlyin()}
               aria-label="点击触发 120Hz 物理踢飞重演"
               className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-[transform,opacity] duration-150 ease-[var(--ease-out)] hover:opacity-95 active:scale-[0.97]"
             >
@@ -1160,6 +1199,8 @@ export function MotionBentoStage({
                         fill="#ffffff"
                       />
                     </svg>
+                  ) : isLoading ? (
+                    <div className="h-[58px]" aria-hidden="true" />
                   ) : (
                     <div className="h-[54px] flex items-end pb-1 text-[11px] font-din text-white/95">
                       42.195 KM COURSE
