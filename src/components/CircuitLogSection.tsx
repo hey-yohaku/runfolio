@@ -86,6 +86,10 @@ export function CircuitLogSection({
         triggerRef.current?.focus();
         return;
       }
+      if (e.key === 'Tab') {
+        setDropdownOpen(false);
+        return;
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
         const activeIdx = optionRefs.current.findIndex((el) => el === document.activeElement);
@@ -412,7 +416,8 @@ export function CircuitLogSection({
                             aria-hidden="true"
                           />
                           <span className="truncate">
-                            {typeLabel} · {shortLoc}
+                            {typeLabel}
+                            {shortLoc ? ` · ${shortLoc}` : ''}
                           </span>
                         </div>
                       </div>
@@ -509,14 +514,16 @@ export function CircuitLogSection({
                         </span>
                       </div>
 
-                      <div
-                        className="mt-0.5 flex items-center gap-3 text-[11px] font-din"
-                        style={{ color: 'var(--ink-muted)' }}
-                      >
-                        {run.avgHr && <span>HR {run.avgHr}</span>}
-                        {run.cadence && <span>{run.cadence} spm</span>}
-                        {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
-                      </div>
+                      {(run.avgHr || run.cadence || run.elevationGainM !== undefined) && (
+                        <div
+                          className="mt-0.5 flex items-center gap-3 text-[11px] font-din"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          {run.avgHr && <span>HR {run.avgHr}</span>}
+                          {run.cadence && <span>{run.cadence} spm</span>}
+                          {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

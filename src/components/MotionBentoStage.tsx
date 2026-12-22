@@ -708,19 +708,25 @@ export function MotionBentoStage({
               >
                 <span className="font-din">{chartYear}</span> 月跑量
               </span>
-              {activeBarBucket && (
-                <span className="font-din text-[11px] font-semibold">
-                  <span style={{ color: 'var(--iris)' }}>
-                    {activeBarBucket.monthIndex + 1}
-                    <span className="font-cjk">月</span>
-                  </span>
-                  <span className="mx-1" style={{ color: 'var(--ink-muted)' }}>
-                    ·
-                  </span>
-                  <span style={{ color: 'var(--ink)' }}>
-                    {formatDistance(activeBarBucket.distanceKm, 1)} km
-                  </span>
+              {isLoading ? (
+                <span className="font-din text-[11px] font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                  —
                 </span>
+              ) : (
+                activeBarBucket && (
+                  <span className="font-din text-[11px] font-semibold">
+                    <span style={{ color: 'var(--iris)' }}>
+                      {activeBarBucket.monthIndex + 1}
+                      <span className="font-cjk">月</span>
+                    </span>
+                    <span className="mx-1" style={{ color: 'var(--ink-muted)' }}>
+                      ·
+                    </span>
+                    <span style={{ color: 'var(--ink)' }}>
+                      {formatDistance(activeBarBucket.distanceKm, 1)} km
+                    </span>
+                  </span>
+                )
               )}
             </div>
 
@@ -854,9 +860,13 @@ export function MotionBentoStage({
                   {/* Top-left duration clock + muted date (echoing `00:12:48.324`) */}
                   <div className="font-din text-[11px] font-semibold tracking-[0.02em]">
                     <span style={{ color: 'var(--ink)' }}>
-                      {displayRun ? formatDurationClock(displayRun.durationSec) : '00:00:00'}
+                      {isLoading
+                        ? '—'
+                        : displayRun
+                          ? formatDurationClock(displayRun.durationSec)
+                          : '00:00:00'}
                     </span>
-                    {displayRun && (
+                    {!isLoading && displayRun && (
                       <span className="ml-1" style={{ color: 'var(--ink-secondary)' }}>
                         · {displayRun.date.slice(5).replace('-', '.')}
                       </span>
@@ -921,33 +931,42 @@ export function MotionBentoStage({
                   role="group"
                   aria-label="切换最近 5 次跑步记录"
                 >
-                  {recentRuns.map((run) => {
-                    const active = displayRun?.id === run.id;
-                    const dayLabel = run.date.slice(8, 10);
-                    return (
-                      <button
-                        key={run.id}
-                        type="button"
-                        aria-pressed={active}
-                        aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
-                        title={`${run.date} · ${run.title}`}
-                        onClick={() => onSelectRecentRun(run)}
-                        className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
-                          active ? '' : 'hover:bg-[var(--surface-subtle)]'
-                        }`}
-                        style={{
-                          backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
-                          color: active ? '#ffffff' : 'var(--ink-secondary)',
-                        }}
-                      >
-                        <span className="font-din text-xs font-semibold">{dayLabel}</span>
-                        <span
-                          className="w-1 h-1 rounded-[1px]"
-                          style={{ backgroundColor: active ? '#ffffff' : 'transparent' }}
+                  {isLoading
+                    ? Array.from({ length: 5 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          aria-hidden="true"
+                          className="flex-1 max-w-[46px] h-12 rounded-[4px]"
+                          style={{ backgroundColor: 'var(--surface-subtle)' }}
                         />
-                      </button>
-                    );
-                  })}
+                      ))
+                    : recentRuns.map((run) => {
+                        const active = displayRun?.id === run.id;
+                        const dayLabel = run.date.slice(8, 10);
+                        return (
+                          <button
+                            key={run.id}
+                            type="button"
+                            aria-pressed={active}
+                            aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
+                            title={`${run.date} · ${run.title}`}
+                            onClick={() => onSelectRecentRun(run)}
+                            className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
+                              active ? '' : 'hover:bg-[var(--surface-subtle)]'
+                            }`}
+                            style={{
+                              backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
+                              color: active ? '#ffffff' : 'var(--ink-secondary)',
+                            }}
+                          >
+                            <span className="font-din text-xs font-semibold">{dayLabel}</span>
+                            <span
+                              className="w-1 h-1 rounded-[1px]"
+                              style={{ backgroundColor: active ? '#ffffff' : 'transparent' }}
+                            />
+                          </button>
+                        );
+                      })}
 
                   <button
                     type="button"
@@ -971,13 +990,13 @@ export function MotionBentoStage({
                       className="text-sm font-cjk font-bold truncate"
                       style={{ color: 'var(--ink)' }}
                     >
-                      {displayRun ? displayRun.title : '最近跑步'}
+                      {isLoading ? '—' : displayRun ? displayRun.title : '最近跑步'}
                     </span>
                     <span
                       className="font-din text-xs shrink-0"
                       style={{ color: 'var(--ink-muted)' }}
                     >
-                      {displayRun ? displayRun.date.replace(/-/g, '.') : ''}
+                      {!isLoading && displayRun ? displayRun.date.replace(/-/g, '.') : ''}
                     </span>
                   </div>
 
@@ -986,8 +1005,14 @@ export function MotionBentoStage({
                     style={{ color: 'var(--ink-secondary)' }}
                   >
                     <span className="font-cjk truncate">
-                      {displayRunType}
-                      {displayRunCity ? ` · ${displayRunCity}` : ''}
+                      {isLoading ? (
+                        '—'
+                      ) : (
+                        <>
+                          {displayRunType}
+                          {displayRunCity ? ` · ${displayRunCity}` : ''}
+                        </>
+                      )}
                     </span>
                     <span className="font-din shrink-0" style={{ color: 'var(--ink-muted)' }}>
                       {displayRun?.cadence ? `${displayRun.cadence} spm` : ''}
