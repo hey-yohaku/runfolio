@@ -168,9 +168,12 @@ export function CircuitLogSection({
   ) => {
     const active = sortKey === key;
     const Icon = sortDir === 'desc' ? ArrowDown : ArrowUp;
+    const stateLabel = active ? (sortDir === 'desc' ? '当前降序' : '当前升序') : '点击排序';
     return (
       <button
         type="button"
+        aria-pressed={active}
+        aria-label={`按${label}排序，${stateLabel}`}
         onClick={() => handleSort(key)}
         className={`inline-flex items-center gap-1 text-xs font-cjk font-medium cursor-pointer transition-colors hover:text-[var(--ink)] ${
           align === 'right' ? 'justify-end ml-auto' : 'justify-start'
@@ -178,7 +181,7 @@ export function CircuitLogSection({
         style={{ color: active ? 'var(--ink)' : 'var(--ink-secondary)' }}
       >
         <span>{label}</span>
-        {active && <Icon className="w-3.5 h-3.5 shrink-0" />}
+        {active && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
       </button>
     );
   };
@@ -283,65 +286,20 @@ export function CircuitLogSection({
 
         {/* Desktop 8-Column Header (≥1100px where full 1060px table fits without cramping) */}
         <div
-          role="row"
           className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-3.5 border-b"
           style={{
             borderColor: 'var(--line)',
             color: 'var(--ink-secondary)',
           }}
         >
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'date' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex items-center"
-          >
-            {renderSortHeader('date', '日期 / 时间', 'left')}
-          </div>
-          <div role="columnheader" className="text-xs font-cjk font-medium">
-            活动
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'distance' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('distance', '距离')}
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'pace' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('pace', '配速')}
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'duration' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('duration', '用时')}
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'hr' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('hr', '心率')}
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'cadence' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('cadence', '步频')}
-          </div>
-          <div
-            role="columnheader"
-            aria-sort={sortKey === 'elevation' ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
-            className="flex justify-end"
-          >
-            {renderSortHeader('elevation', '爬升')}
-          </div>
+          <div className="flex items-center">{renderSortHeader('date', '日期 / 时间', 'left')}</div>
+          <div className="text-xs font-cjk font-medium">活动</div>
+          <div className="flex justify-end">{renderSortHeader('distance', '距离')}</div>
+          <div className="flex justify-end">{renderSortHeader('pace', '配速')}</div>
+          <div className="flex justify-end">{renderSortHeader('duration', '用时')}</div>
+          <div className="flex justify-end">{renderSortHeader('hr', '心率')}</div>
+          <div className="flex justify-end">{renderSortHeader('cadence', '步频')}</div>
+          <div className="flex justify-end">{renderSortHeader('elevation', '爬升')}</div>
         </div>
 
         {/* Loading Placeholders, Empty State, or Run Rows */}

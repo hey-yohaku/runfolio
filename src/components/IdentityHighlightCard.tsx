@@ -144,17 +144,26 @@ export function IdentityHighlightCard() {
     return () => window.removeEventListener('resize', onResize);
   }, [activeKey, measureBracket]);
 
+  const clearActive = useCallback(() => {
+    setActiveKey(null);
+    setCopiedKey(null);
+    if (copyTimerRef.current) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
   // Allow mobile touch users to dismiss active state naturally by tapping outside the card
   useEffect(() => {
     if (!activeKey) return;
     const onPointerDown = (e: PointerEvent) => {
       if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
-        setActiveKey(null);
+        clearActive();
       }
     };
     document.addEventListener('pointerdown', onPointerDown, { passive: true });
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [activeKey]);
+  }, [activeKey, clearActive]);
 
   // Clean up clipboard feedback timer on unmount
   useEffect(() => {
@@ -163,13 +172,9 @@ export function IdentityHighlightCard() {
     };
   }, []);
 
-  const handleSelect = useCallback(
-    (key: IdentityKey) => {
-      setActiveKey(key);
-      measureBracket(key);
-    },
-    [measureBracket]
-  );
+  const handleSelect = useCallback((key: IdentityKey) => {
+    setActiveKey((prev) => (prev === key ? prev : key));
+  }, []);
 
   const handleAction = useCallback(
     async (item: IdentityItem) => {
@@ -232,7 +237,7 @@ export function IdentityHighlightCard() {
     <div
       ref={cardRef}
       className="w-full h-full px-3.5 pt-3 pb-2 max-[1099px]:py-3.5 flex flex-col items-center justify-between"
-      onMouseLeave={() => setActiveKey(null)}
+      onMouseLeave={clearActive}
     >
       {/* Unified Identity String + GPU-Composited Dashed Architectural Bracket & Caption */}
       <div className="flex flex-col items-center justify-center w-full">
@@ -329,7 +334,7 @@ export function IdentityHighlightCard() {
                 if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
               }}
               onFocus={() => handleSelect(item.key)}
-              onBlur={() => setActiveKey(null)}
+              onBlur={clearActive}
               onClick={() => void handleAction(item)}
               className="w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]"
               style={{

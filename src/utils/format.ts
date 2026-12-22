@@ -18,14 +18,6 @@ export function formatPace(paceSecPerKm: number): string {
   return `${mins}'${String(secs).padStart(2, '0')}"`;
 }
 
-export function formatDurationZh(durationSec: number): string {
-  const total = Math.max(0, Math.round(durationSec));
-  const hours = Math.floor(total / 3600);
-  const mins = Math.floor((total % 3600) / 60);
-  if (hours > 0) return `${hours}h ${String(mins).padStart(2, '0')}m`;
-  return `${mins} min`;
-}
-
 export function formatDurationClock(durationSec: number): string {
   const total = Math.max(0, Math.round(durationSec));
   const hours = Math.floor(total / 3600);
@@ -42,22 +34,6 @@ export function formatDistance(km: number, decimals = 1): string {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-}
-
-export function formatDateBilingual(isoDate: string): string {
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return isoDate;
-  const monthIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
-  const day = parseInt(parts[2], 10);
-  return `${MONTHS_EN[monthIdx]} ${String(day).padStart(2, '0')}`;
-}
-
-export function formatDateFullZh(isoDate: string): string {
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return isoDate;
-  const monthIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
-  const day = parseInt(parts[2], 10);
-  return `${parts[0]}年${MONTHS_ZH[monthIdx]}${day}日`;
 }
 
 const WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];

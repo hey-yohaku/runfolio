@@ -1,15 +1,6 @@
 import type { MarathonPb, RunActivity } from '../types/run';
 import { getMonthLabels } from './format';
 
-export interface SectorSummary {
-  code: string;
-  key: string;
-  name: string;
-  runCount: number;
-  totalKm: number;
-  bestRun: RunActivity;
-}
-
 export interface MonthlyBucket {
   monthIndex: number;
   zh: string;
@@ -36,7 +27,6 @@ export interface SeasonStats {
   avgHr: number | null;
   avgCadence: number | null;
   longestStreakDays: number;
-  sectors: SectorSummary[];
   months: MonthlyBucket[];
   peakMonthIndex: number;
   records: PersonalRecordItem[];
@@ -180,11 +170,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
   });
   const monthDur = new Array<number>(12).fill(0);
 
-  const sectorMap = new Map<
-    string,
-    { name: string; runCount: number; totalKm: number; bestRun: RunActivity }
-  >();
-
   let longestRun: RunActivity | null = null;
 
   for (const run of runs) {
@@ -213,28 +198,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
     if (!bucket.topRun || run.distanceKm > bucket.topRun.distanceKm) {
       bucket.topRun = run;
     }
-
-    // Group clean primary Chinese city / corridor label
-    const shortName = (run.city || run.location.split(' · ')[0]).trim();
-    if (shortName && shortName !== '未知' && shortName !== '户外') {
-      const prev = sectorMap.get(shortName);
-      if (!prev) {
-        sectorMap.set(shortName, {
-          name: shortName,
-          runCount: 1,
-          totalKm: run.distanceKm,
-          bestRun: run,
-        });
-      } else {
-        prev.runCount += 1;
-        prev.totalKm += run.distanceKm;
-        const prevHasGps = prev.bestRun.gpsPoints.length >= 2;
-        const curHasGps = run.gpsPoints.length >= 2;
-        if ((curHasGps && !prevHasGps) || (curHasGps === prevHasGps && run.distanceKm > prev.bestRun.distanceKm)) {
-          prev.bestRun = run;
-        }
-      }
-    }
   }
 
   let peakMonthIndex = 0;
@@ -246,18 +209,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
       peakMonthIndex = i;
     }
   }
-
-  const sectors: SectorSummary[] = Array.from(sectorMap.values())
-    .sort((a, b) => b.totalKm - a.totalKm)
-    .slice(0, 4)
-    .map((s, idx) => ({
-      code: String(idx + 1).padStart(2, '0'),
-      key: s.name,
-      name: s.name,
-      runCount: s.runCount,
-      totalKm: Number(s.totalKm.toFixed(1)),
-      bestRun: s.bestRun,
-    }));
 
   const pb5k = computeBestWindowSec(runs, 5);
   const pb10k = computeBestWindowSec(runs, 10);
@@ -299,7 +250,6 @@ export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
     avgHr: hrCount > 0 ? Math.round(hrSum / hrCount) : null,
     avgCadence: cadCount > 0 ? Math.round(cadSum / cadCount) : null,
     longestStreakDays: computeLongestStreak(runs),
-    sectors,
     months,
     peakMonthIndex,
     records,
