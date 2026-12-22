@@ -74,7 +74,7 @@ function seoSnapshotPlugin(): Plugin {
         const noscript = [
           '    <noscript>',
           '      <main style="max-width:720px;margin:40px auto;padding:0 20px;font-family:-apple-system,sans-serif;line-height:1.7;color:#111318;">',
-          '        <h1>Runfolio - Gavin running journal</h1>',
+          '        <h1>Runfolio · Gavin 跑步日志 — Running Journal</h1>',
           `        <p>Gavin 的个人跑步日志，累计跑步 ${runs.length} 次、总跑量 ${totalKm} km、累计爬升 ${totalElev} m${pbClock ? `，全马 PB ${pbClock}` : ''}。数据同步自 Garmin Personal API。</p>`,
           '        <h2>最近跑步记录</h2>',
           '        <ul>',

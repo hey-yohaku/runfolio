@@ -86,7 +86,51 @@ const OG_STYLE_OVERRIDE = `<style id="runfolio-og-frame">
   .motion-wave-odd, .motion-wave-even {
     animation: none !important;
   }
+  #runfolio-og-brand {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    font-family: "DINish", -apple-system, sans-serif;
+    text-transform: uppercase;
+    color: #111318;
+  }
+  #runfolio-og-brand .og-side {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+  }
+  #runfolio-og-brand .og-left {
+    left: 58px;
+    transform: translateY(-50%) rotate(180deg);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.26em;
+  }
+  #runfolio-og-brand .og-right {
+    right: 58px;
+    transform: translateY(-50%);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.22em;
+    color: #686e78;
+  }
+  #runfolio-og-brand .og-dot {
+    width: 9px;
+    height: 9px;
+    background: #525bce;
+    flex: none;
+  }
 </style>`
+
+const OG_BRAND_OVERLAY = `<div id="runfolio-og-brand" aria-hidden="true">
+  <span class="og-side og-left"><i class="og-dot"></i>RUNFOLIO — GAVIN RUNNING JOURNAL</span>
+  <span class="og-side og-right">RUN.ATGAVIN.COM · GARMIN · GPS · PHYSICS</span>
+</div>`
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0]
@@ -100,7 +144,10 @@ const server = http.createServer((req, res) => {
   const ext = path.extname(target).toLowerCase()
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
   if (rel === 'index.html') {
-    const html = fs.readFileSync(target, 'utf8').replace('</head>', `${OG_STYLE_OVERRIDE}\n</head>`)
+    const html = fs
+      .readFileSync(target, 'utf8')
+      .replace('</head>', `${OG_STYLE_OVERRIDE}\n</head>`)
+      .replace('</body>', `${OG_BRAND_OVERLAY}\n</body>`)
     res.end(html)
     return
   }
@@ -125,7 +172,7 @@ try {
       `--screenshot=${OUT_PNG}`,
       `http://127.0.0.1:${port}/`,
     ],
-    { timeout: 30000 }
+    { timeout: 30000, env: { ...process.env, TZ: 'Asia/Shanghai' } }
   )
   const size = fs.statSync(OUT_PNG).size
   console.log(`[og] captured real hero stage -> public/og.png (${Math.round(size / 1024)} KB)`)

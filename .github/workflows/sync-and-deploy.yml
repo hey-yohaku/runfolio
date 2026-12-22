@@ -86,3 +86,12 @@ jobs:
       - name: Deploy to Cloudflare
         if: (github.event_name != 'schedule' || steps.commit.outputs.changed == 'true') && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npx cf deploy --prebuilt --message "sync ${{ github.sha }}" --tag "${{ github.run_number }}"
+
+      - name: Ping IndexNow (Bing / Yandex / Naver)
+        if: (github.event_name != 'schedule' || steps.commit.outputs.changed == 'true') && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        continue-on-error: true
+        run: |
+          sleep 5
+          curl -sS -X POST "https://api.indexnow.org/indexnow" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d '{"host":"run.atgavin.com","key":"66ae63d658a84b93298c9af8be9eccfe","keyLocation":"https://run.atgavin.com/66ae63d658a84b93298c9af8be9eccfe.txt","urlList":["https://run.atgavin.com/"]}'

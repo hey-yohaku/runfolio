@@ -16,6 +16,12 @@
   - 中性灰阶配色同步 [hey-yohaku/runner-log](https://github.com/hey-yohaku/runner-log)（浅色 `#f5f5f4` / 深色 `#090a0c`），搭配 Periwinkle 紫主题色（`#525bce` / `#7c85f2`）。
   - 数字采用自托管开源 `DINish v4.007`，中文采用自托管子集化 `OPPO Sans 4.0`。
 
+## SEO 与社交分享卡
+
+- `index.html` 内置 canonical、Open Graph / Twitter Card、JSON-LD（WebSite + Person）与 `robots` 大图预览指令；构建时由 Vite 插件把真实跑步数据注入 `<noscript>`，让不执行 JS 的抓取器也能索引跑量、爬升、全马 PB 与最近 5 次跑步。
+- `npm run og:generate` 会启动临时静态服务渲染构建后的首屏 8 卡片画廊，用无头 Chrome 截取 `1200×630` 的 `public/og.png`（含侧边品牌字样，时区固定为北京时间）；找不到浏览器时保留现有图片并退出 0。
+- `public/sitemap.xml` 的 `<lastmod>` 在每次部署前由 `npm run sitemap:update` 自动更新；部署完成后工作流会通过 IndexNow 通知 Bing / Yandex / Naver 重新抓取。
+
 ## 本地开发与部署
 
 ```bash
