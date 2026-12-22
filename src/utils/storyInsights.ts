@@ -115,8 +115,15 @@ export function computeMarathonPb(
   override?: MarathonPb
 ): MarathonPb | null {
   if (override && override.timeSec > 0) {
+    const matched =
+      (override.runId ? runs.find((r) => r.id === override.runId) : undefined) ??
+      runs.find((r) => r.date === override.date && r.distanceKm >= 41.5);
     return {
       distanceKm: 42.195,
+      city: matched?.city || matched?.location?.split(' · ')[0],
+      paceSecPerKm: matched?.paceSecPerKm ?? Math.round(override.timeSec / 42.195),
+      avgHr: matched?.avgHr,
+      gpsPoints: matched?.gpsPoints,
       ...override,
     };
   }
@@ -133,7 +140,11 @@ export function computeMarathonPb(
     date: best.date,
     distanceKm: 42.195,
     raceName: best.title,
+    city: best.city || best.location.split(' · ')[0],
+    paceSecPerKm: best.paceSecPerKm || Math.round(best.durationSec / 42.195),
+    avgHr: best.avgHr,
     runId: best.id,
+    gpsPoints: best.gpsPoints,
   };
 }
 

@@ -87,18 +87,25 @@ export function projectGpsToSvgPath(
   points: LatLngPoint[],
   width = 120,
   height = 80,
-  padding = 8
-): { d: string; start: [number, number]; end: [number, number] } {
+  padding = 8,
+  options?: { autoLandscape?: boolean; alignLeft?: boolean }
+): {
+  d: string;
+  start: [number, number];
+  end: [number, number];
+  mapped: [number, number][];
+  rotated: boolean;
+} {
   if (points.length === 0) {
-    return { d: '', start: [0, 0], end: [0, 0] };
+    return { d: '', start: [0, 0], end: [0, 0], mapped: [], rotated: false };
   }
 
-  // Mercator-like longitudinal correction near Shanghai (~31°N)
+  // Mercator-like longitudinal correction at the route's mean latitude
   const avgLatRad =
     (points.reduce((sum, p) => sum + p[0], 0) / points.length) * (Math.PI / 180);
   const cosLat = Math.cos(avgLatRad);
 
-  const projected = points.map(([lat, lng]) => [lng * cosLat, -lat] as [number, number]);
+  let projected = points.map(([lat, lng]) => [lng * cosLat, -lat] as [number, number]);
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -112,13 +119,32 @@ export function projectGpsToSvgPath(
     if (y > maxY) maxY = y;
   }
 
+  let rotated = false;
+  if (options?.autoLandscape && maxY - minY > (maxX - minX) * 1.15) {
+    // Pure rigid 90° clockwise rotation (no mirroring) so south-to-north courses flow left-to-right
+    projected = projected.map(([x, y]) => [-y, x] as [number, number]);
+    rotated = true;
+    minX = Infinity;
+    maxX = -Infinity;
+    minY = Infinity;
+    maxY = -Infinity;
+    for (const [x, y] of projected) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
   const spanX = Math.max(maxX - minX, 0.0001);
   const spanY = Math.max(maxY - minY, 0.0001);
   const availW = width - padding * 2;
   const availH = height - padding * 2;
   const scale = Math.min(availW / spanX, availH / spanY);
 
-  const offsetX = padding + (availW - spanX * scale) / 2;
+  const offsetX = options?.alignLeft
+    ? padding
+    : padding + (availW - spanX * scale) / 2;
   const offsetY = padding + (availH - spanY * scale) / 2;
 
   const mapped: [number, number][] = projected.map(([x, y]) => [
@@ -131,5 +157,5 @@ export function projectGpsToSvgPath(
     d += ` L ${mapped[i][0]} ${mapped[i][1]}`;
   }
 
-  return { d, start: mapped[0], end: mapped[mapped.length - 1] };
+  return { d, start: mapped[0], end: mapped[mapped.length - 1], mapped, rotated };
 }

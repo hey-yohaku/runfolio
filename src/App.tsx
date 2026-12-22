@@ -104,7 +104,6 @@ export function App() {
       <main>
         <MotionBentoStage
           ref={stageRef}
-          selectedYear={selectedYear}
           chartYear={chartYear}
           monthlyBuckets={chartYearStats.months}
           peakMonthIndex={chartYearStats.peakMonthIndex}

@@ -64,8 +64,16 @@ export interface MarathonPb {
   distanceKm?: number;
   /** Optional race or city label */
   raceName?: string;
+  /** Parsed city name of the PB marathon */
+  city?: string;
+  /** Average pace in seconds per kilometer */
+  paceSecPerKm?: number;
+  /** Average heart rate (bpm) */
+  avgHr?: number;
   /** Optional linked activity ID */
   runId?: string;
+  /** Real GPS polyline of the Full Marathon PB activity */
+  gpsPoints?: LatLngPoint[];
 }
 
 export interface RunsDataset {

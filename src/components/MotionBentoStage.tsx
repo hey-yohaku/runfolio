@@ -21,7 +21,12 @@ import {
 } from 'lucide-react';
 import type { MarathonPb, RunActivity, ThemeMode } from '../types/run';
 import type { MonthlyBucket, SeasonStats } from '../utils/storyInsights';
-import { formatDistance, formatDurationClock, formatPace } from '../utils/format';
+import {
+  formatDistance,
+  formatDurationClock,
+  formatPace,
+  projectGpsToSvgPath,
+} from '../utils/format';
 import {
   StagePhysicsEngine,
   type BodySnapshot,
@@ -40,7 +45,6 @@ export interface MotionStageHandle {
 }
 
 interface MotionBentoStageProps {
-  selectedYear: string;
   chartYear: string;
   monthlyBuckets: MonthlyBucket[];
   peakMonthIndex: number;
@@ -88,7 +92,6 @@ function formatNowClock(d: Date): string {
 export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStageProps>(
   function MotionBentoStage(
     {
-      selectedYear,
       chartYear,
       monthlyBuckets,
       peakMonthIndex,
@@ -285,6 +288,20 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       ? `${marathonPb.distanceKm.toFixed(3)} KM`
       : '42.195 KM';
 
+    const pbPaceLabel = useMemo(() => {
+      if (!marathonPb) return "--'--\"";
+      const pace = marathonPb.paceSecPerKm ?? Math.round(marathonPb.timeSec / 42.195);
+      return formatPace(pace);
+    }, [marathonPb]);
+
+    const pbCityLabel = marathonPb?.city?.trim() || '';
+
+    const pbRouteProjection = useMemo(() => {
+      const pts = marathonPb?.gpsPoints ?? [];
+      if (pts.length < 2) return null;
+      return projectGpsToSvgPath(pts, 188, 54, 4, { autoLandscape: true, alignLeft: true });
+    }, [marathonPb]);
+
     const handleExportTicketPng = async () => {
       if (document.fonts?.ready) await document.fonts.ready;
       const canvas = document.createElement('canvas');
@@ -312,18 +329,71 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       ctx.fillStyle = '#ffffff';
       ctx.font = '600 28px "DINish", sans-serif';
       ctx.fillText(`MARATHON PB · ${pbDistanceLabel}`, 84, 150);
-      ctx.fillText(`SIGNED AT ${pbDateDot}`, 84, 196);
+      ctx.fillText(
+        `${pbDateDot}${pbCityLabel ? ` · ${pbCityLabel}` : ''} · PACE ${pbPaceLabel}/KM`,
+        84,
+        196
+      );
       ctx.font = '700 156px "DINish", sans-serif';
       ctx.fillText(pbTimeSpaced, 80, 420, 920);
-      ctx.font = '600 36px "DINish", sans-serif';
+      ctx.font = '600 34px "OPPO Sans 4.0", "DINish", sans-serif';
       ctx.fillText(
-        `${marathonPb?.raceName ?? 'FULL MARATHON'} · ${formatDistance(stats.totalDistanceKm, 1)} KM (${
-          selectedYear === 'ALL' ? 'ALL TIME' : selectedYear
-        })`,
+        `${marathonPb?.raceName ?? 'FULL MARATHON'}${marathonPb?.avgHr ? ` · ♥ ${marathonPb.avgHr} BPM` : ''}`,
         84,
-        494,
+        492,
         920
       );
+
+      // Draw real Full Marathon PB GPS course silhouette in center poster frame
+      const posterPts = marathonPb?.gpsPoints ?? [];
+      if (posterPts.length >= 2) {
+        const proj = projectGpsToSvgPath(posterPts, 912, 620, 44, { autoLandscape: true });
+        const originX = 84;
+        const originY = 580;
+
+        // Soft halo under GPS track
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 18;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        proj.mapped.forEach(([px, py], i) => {
+          if (i === 0) ctx.moveTo(originX + px, originY + py);
+          else ctx.lineTo(originX + px, originY + py);
+        });
+        ctx.stroke();
+
+        // Crisp white PB route polyline
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        proj.mapped.forEach(([px, py], i) => {
+          if (i === 0) ctx.moveTo(originX + px, originY + py);
+          else ctx.lineTo(originX + px, originY + py);
+        });
+        ctx.stroke();
+
+        // Start circle & Finish square
+        ctx.fillStyle = '#525bce';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(originX + proj.start[0], originY + proj.start[1], 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(originX + proj.end[0] - 10, originY + proj.end[1] - 10, 20, 20);
+      }
+
+      // Baseline divider above career PR grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(84, 1270);
+      ctx.lineTo(996, 1270);
+      ctx.stroke();
+
       stats.records.forEach((rec, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);
@@ -336,18 +406,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
         ctx.font = '700 48px "DINish", sans-serif';
         ctx.fillText(rec.value, x, y + 58, 420);
       });
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(100, 1760);
-      ctx.bezierCurveTo(180, 1680, 220, 1790, 310, 1710);
-      ctx.bezierCurveTo(370, 1660, 330, 1780, 435, 1730);
-      ctx.bezierCurveTo(510, 1695, 560, 1755, 690, 1738);
-      ctx.stroke();
 
       const link = document.createElement('a');
-      link.download = `gavin-run-${selectedYear.toLowerCase()}-ticket.png`;
+      link.download = `gavin-run-marathon-pb-${marathonPb?.date ?? 'ticket'}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
       setTicketSaved(true);
@@ -1072,9 +1133,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               </g>
             </svg>
 
-            {/* Inner Ticket Body: Exact 4-Column Telemetry + Calligraphic Signature */}
-            <div className="relative z-10 px-4 pt-2 pb-1.5 flex-1 flex flex-col justify-between pointer-events-none">
-              <div className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.35] tracking-[0.02em] uppercase text-white">
+            {/* Inner Ticket Body: Exact 4-Column PB Telemetry + Real Full Marathon PB GPS Track */}
+            <div className="relative z-10 px-4 pt-2 pb-2 flex-1 flex flex-col justify-between pointer-events-none">
+              <div className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.32] tracking-[0.02em] uppercase text-white">
                 <div>
                   <div>MARATHON PB</div>
                   <div className="text-white/95">{pbDistanceLabel}</div>
@@ -1083,46 +1144,90 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   <div>PB TIME</div>
                   <div className="font-semibold tracking-[0.03em]">{pbTimeSpaced}</div>
                 </div>
-                <div className="whitespace-nowrap">
-                  {ticketSaved ? 'SAVED PNG' : 'SIGNED AT'}
+                <div>
+                  <div>PACE</div>
+                  <div className="text-white/95">{pbPaceLabel}</div>
                 </div>
-                <div className="whitespace-nowrap text-right">{pbDateDot}</div>
+                <div className="whitespace-nowrap text-right">
+                  <div>{ticketSaved ? 'SAVED PNG' : 'DATE'}</div>
+                  <div className="text-white/95">{pbDateDot}</div>
+                </div>
               </div>
 
-              {/* Expressive Calligraphic Signature + Crisp Baseline */}
-              <div className="mt-auto pt-0.5">
-                <svg
-                  viewBox="0 0 260 66"
-                  className="w-[228px] h-[60px] overflow-visible"
-                  aria-label="全马完赛签名"
-                >
-                  {/* Signature Baseline */}
-                  <line
-                    x1="2"
-                    y1="56"
-                    x2="196"
-                    y2="56"
-                    stroke="rgba(255,255,255,0.68)"
-                    strokeWidth="0.9"
-                  />
-                  {/* Primary Bold Slanted Calligraphic Strokes */}
-                  <path
-                    d="M 22 37 L 82 10 L 36 62 L 88 14 C 72 28, 52 44, 42 54 C 50 51, 66 49, 68 51 C 65 53, 52 54, 48 54 C 66 54, 88 53, 100 50 C 104 49, 98 44, 86 41"
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeWidth="2.15"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  {/* High-Velocity Diagonal Right Flourish */}
-                  <path
-                    d="M 86 41 C 106 31, 132 19, 156 10"
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeWidth="1.45"
-                    strokeLinecap="round"
-                  />
-                </svg>
+              {/* Real Full Marathon PB GPS Course Track + Crisp Baseline */}
+              <div className="mt-auto flex items-end justify-between gap-2">
+                <div className="flex-1 min-w-0">
+                  {pbRouteProjection ? (
+                    <svg
+                      viewBox="0 0 188 58"
+                      className="w-full max-w-[196px] h-[56px] overflow-visible block"
+                      aria-label={`全马 PB 真实 GPS 轨迹（${pbCityLabel || '全马'} ${pbTimeSpaced}）`}
+                    >
+                      {/* Crisp Ticket Baseline */}
+                      <line
+                        x1="0"
+                        y1="56"
+                        x2="188"
+                        y2="56"
+                        stroke="rgba(255,255,255,0.52)"
+                        strokeWidth="0.9"
+                      />
+                      {/* Soft luminous under-stroke so route pops crisply over contours */}
+                      <path
+                        d={pbRouteProjection.d}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.22)"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      {/* True Full Marathon PB GPS Polyline */}
+                      <path
+                        d={pbRouteProjection.d}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      {/* Start Ring & Finish Square Pin */}
+                      <circle
+                        cx={pbRouteProjection.start[0]}
+                        cy={pbRouteProjection.start[1]}
+                        r="2.4"
+                        fill="#525bce"
+                        stroke="#ffffff"
+                        strokeWidth="1.4"
+                      />
+                      <rect
+                        x={pbRouteProjection.end[0] - 2.3}
+                        y={pbRouteProjection.end[1] - 2.3}
+                        width="4.6"
+                        height="4.6"
+                        rx="0.6"
+                        fill="#ffffff"
+                      />
+                    </svg>
+                  ) : (
+                    <div className="h-[54px] border-b border-white/50 flex items-end pb-1 text-[11px] font-din text-white/95">
+                      42.195 KM COURSE
+                    </div>
+                  )}
+                </div>
+
+                {/* Compact Race City & Heart Rate Record resting neatly at baseline */}
+                <div className="shrink-0 text-right pb-0.5 leading-tight">
+                  {pbCityLabel && (
+                    <div className="font-cjk text-[11px] font-medium text-white/95">
+                      {pbCityLabel}
+                    </div>
+                  )}
+                  <div className="font-din text-[11px] text-white/95 mt-0.5">
+                    {marathonPb?.avgHr ? `♥ ${marathonPb.avgHr}` : ''}
+                    {marathonPb?.avgHr && pbRouteProjection?.rotated ? ' · ' : ''}
+                    {pbRouteProjection?.rotated ? 'N→' : ''}
+                  </div>
+                </div>
               </div>
             </div>
 
