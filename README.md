@@ -1,6 +1,6 @@
 # Runfolio - Gavin running journal
 
-一款**非 Dashboard、非 SaaS** 的开源个人跑步日志与画廊主页（线上预览：[atgavin.cv](https://atgavin.cv)），采用非对称 8 板块构图、**Planck.js 120Hz 刚体物理彩蛋**、极简无文字街道 GPS 轨迹、**OPPO Sans 4.0 + DINish** 中英数混排字体，内置 **Garmin 中国区 Personal API Key** 自动同步与 **Cloudflare CLI (`cf`)** 一键部署。
+一款**非 Dashboard、非 SaaS** 的开源个人跑步日志与画廊主页（线上预览：[run.atgavin.com](https://run.atgavin.com)），采用非对称 8 板块构图、**Planck.js 120Hz 刚体物理彩蛋**、极简无文字街道 GPS 轨迹、**OPPO Sans 4.0 + DINish** 中英数混排字体，内置 **Garmin 中国区 Personal API Key** 自动同步与 **Cloudflare CLI (`cf`)** 一键部署。
 
 ## 核心特性
 
