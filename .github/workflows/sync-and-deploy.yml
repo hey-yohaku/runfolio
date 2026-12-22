@@ -81,7 +81,7 @@ jobs:
 
       - name: Build
         if: github.event_name != 'schedule' || steps.commit.outputs.changed == 'true'
-        run: npm run build
+        run: npm run og:generate && npm run sitemap:update && npm run build
 
       - name: Deploy to Cloudflare
         if: (github.event_name != 'schedule' || steps.commit.outputs.changed == 'true') && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''

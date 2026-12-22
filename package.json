@@ -17,6 +17,8 @@
     "deploy": "npm run build && cf deploy --prebuilt",
     "sync:garmin": "node scripts/sync-garmin-api.mjs",
     "sync:data": "node scripts/import-garmin.mjs",
+    "og:generate": "node scripts/generate-og.mjs",
+    "sitemap:update": "node scripts/update-sitemap-lastmod.mjs",
     "fonts:subset": "python3 scripts/subset-oppo-font.py",
     "test": "node --test scripts/*.test.mjs"
   },
