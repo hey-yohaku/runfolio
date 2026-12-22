@@ -6,7 +6,6 @@ import {
   computeMarathonPb,
   computeSeasonStats,
   extractAvailableYears,
-  type SectorSummary,
 } from './utils/storyInsights';
 import {
   MotionBentoStage,
@@ -27,10 +26,8 @@ export function App() {
   const [dataset, setDataset] = useState<RunsDataset>(() => createMockDataset());
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
-  const [activeSectorKey, setActiveSectorKey] = useState<string | null>(null);
   const [focusedRun, setFocusedRun] = useState<RunActivity | null>(null);
   const [debugWireframe, setDebugWireframe] = useState(false);
-  const [archiveSearchSeed, setArchiveSearchSeed] = useState('');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -67,27 +64,22 @@ export function App() {
   }, [dataset.runs, selectedYear]);
 
   const stats = useMemo(() => computeSeasonStats(filteredRuns), [filteredRuns]);
+
+  const chartYear = selectedYear === 'ALL' ? (availableYears[0] ?? '2026') : selectedYear;
+  const chartYearStats = useMemo(() => {
+    const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
+    return computeSeasonStats(yearRuns);
+  }, [dataset.runs, chartYear]);
+
   const marathonPb = useMemo(
     () => computeMarathonPb(dataset.runs, dataset.marathonPb),
     [dataset.runs, dataset.marathonPb]
   );
 
-  const highlightedRunIds = useMemo(() => {
-    const set = new Set<string>();
-    if (!activeSectorKey) return set;
-    for (const r of filteredRuns) {
-      if ((r.city || r.location.split(' · ')[0]).trim() === activeSectorKey) {
-        set.add(r.id);
-      }
-    }
-    return set;
-  }, [filteredRuns, activeSectorKey]);
-
   const handleYearChange = useCallback(
     (nextYear: string) => {
       if (nextYear === selectedYear) return;
       setSelectedYear(nextYear);
-      setActiveSectorKey(null);
       setFocusedRun(null);
     },
     [selectedYear]
@@ -103,19 +95,8 @@ export function App() {
     });
   }, []);
 
-  const handleSelectSector = (sector: SectorSummary | null) => {
-    if (!sector) {
-      setActiveSectorKey(null);
-      setFocusedRun(null);
-      return;
-    }
-    setActiveSectorKey(sector.key);
-    setFocusedRun(sector.bestRun);
-  };
-
   const handleSelectRecentRun = (run: RunActivity) => {
     setFocusedRun(run);
-    setActiveSectorKey(null);
   };
 
   return (
@@ -124,20 +105,20 @@ export function App() {
         <MotionBentoStage
           ref={stageRef}
           selectedYear={selectedYear}
+          chartYear={chartYear}
+          monthlyBuckets={chartYearStats.months}
+          peakMonthIndex={chartYearStats.peakMonthIndex}
           athlete={dataset.athlete}
           runs={filteredRuns}
           stats={stats}
           marathonPb={marathonPb}
-          activeSectorKey={activeSectorKey}
           focusedRun={focusedRun}
-          highlightedRunIds={highlightedRunIds}
           theme={theme}
           debugWireframe={debugWireframe}
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onToggleDebugWireframe={handleToggleDebugWireframe}
-          onSelectSector={handleSelectSector}
+          onResetFocus={() => setFocusedRun(null)}
           onSelectRecentRun={handleSelectRecentRun}
-          onSearchSubmit={setArchiveSearchSeed}
           onRunningChange={() => {}}
         />
 
@@ -147,8 +128,6 @@ export function App() {
           onYearChange={handleYearChange}
           runs={filteredRuns}
           theme={theme}
-          initialQuery={archiveSearchSeed}
-          onClearQuery={() => setArchiveSearchSeed('')}
         />
       </main>
 

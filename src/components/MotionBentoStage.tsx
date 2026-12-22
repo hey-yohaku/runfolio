@@ -9,7 +9,6 @@ import {
   useState,
 } from 'react';
 import {
-  ArrowUp,
   Calendar,
   Footprints,
   Grid2x2,
@@ -21,7 +20,7 @@ import {
   Sun,
 } from 'lucide-react';
 import type { MarathonPb, RunActivity, ThemeMode } from '../types/run';
-import type { SeasonStats, SectorSummary } from '../utils/storyInsights';
+import type { MonthlyBucket, SeasonStats } from '../utils/storyInsights';
 import { formatDistance, formatDurationClock, formatPace } from '../utils/format';
 import {
   StagePhysicsEngine,
@@ -42,22 +41,31 @@ export interface MotionStageHandle {
 
 interface MotionBentoStageProps {
   selectedYear: string;
+  chartYear: string;
+  monthlyBuckets: MonthlyBucket[];
+  peakMonthIndex: number;
   athlete: string;
   runs: RunActivity[];
   stats: SeasonStats;
   marathonPb: MarathonPb | null;
-  activeSectorKey: string | null;
   focusedRun: RunActivity | null;
-  highlightedRunIds: Set<string>;
   theme: ThemeMode;
   debugWireframe: boolean;
   onToggleTheme: () => void;
   onToggleDebugWireframe: () => void;
-  onSelectSector: (sector: SectorSummary | null) => void;
+  onResetFocus: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
-  onSearchSubmit: (q: string) => void;
   onRunningChange: (running: boolean) => void;
 }
+
+const RUN_TYPE_LABEL: Record<NonNullable<RunActivity['runType']>, string> = {
+  easy: '轻松跑',
+  tempo: '节奏跑',
+  interval: '间歇跑',
+  long: '长距离',
+  race: '比赛',
+  trail: '越野跑',
+};
 
 const PLATE_META: { id: string; label: string }[] = [
   { id: 'nav', label: 'Nav' },
@@ -81,20 +89,20 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
   function MotionBentoStage(
     {
       selectedYear,
+      chartYear,
+      monthlyBuckets,
+      peakMonthIndex,
       athlete,
       runs,
       stats,
       marathonPb,
-      activeSectorKey,
       focusedRun,
-      highlightedRunIds,
       theme,
       debugWireframe,
       onToggleTheme,
       onToggleDebugWireframe,
-      onSelectSector,
+      onResetFocus,
       onSelectRecentRun,
-      onSearchSubmit,
       onRunningChange,
     },
     ref
@@ -108,10 +116,14 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
     const [isCompactViewport, setIsCompactViewport] = useState(
       () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
     );
-    const [quickQuery, setQuickQuery] = useState('');
+    const [activeMonthBarIdx, setActiveMonthBarIdx] = useState<number>(peakMonthIndex);
     const [ticketSaved, setTicketSaved] = useState(false);
     const [nowClock, setNowClock] = useState(() => formatNowClock(new Date()));
     const [scrolled, setScrolled] = useState(false);
+
+    useEffect(() => {
+      setActiveMonthBarIdx(peakMonthIndex);
+    }, [peakMonthIndex, chartYear]);
 
     useEffect(() => {
       const id = window.setInterval(() => {
@@ -230,11 +242,28 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       };
     };
 
-    const activeSector = stats.sectors.find((s) => s.key === activeSectorKey) ?? null;
-    const displayRun = focusedRun ?? activeSector?.bestRun ?? stats.latestRun;
+    const displayRun = focusedRun ?? stats.latestRun;
 
     // Most recent 5 runs ordered chronologically left-to-right (echoing Dribbble's `25 26 27 [28·] 29 ...`)
     const recentRuns = useMemo(() => runs.slice(0, 5).reverse(), [runs]);
+
+    const maxMonthlyKm = useMemo(
+      () => Math.max(1, ...monthlyBuckets.map((m) => m.distanceKm)),
+      [monthlyBuckets]
+    );
+    const activeBarBucket =
+      monthlyBuckets[activeMonthBarIdx] ??
+      monthlyBuckets[peakMonthIndex] ??
+      monthlyBuckets[0];
+
+    const displayRunType = displayRun?.runType
+      ? RUN_TYPE_LABEL[displayRun.runType]
+      : displayRun && displayRun.distanceKm >= 16
+        ? '长距离'
+        : '跑步';
+    const displayRunCity = displayRun
+      ? (displayRun.city || displayRun.location.split(' · ')[0]).trim()
+      : '';
 
     const pbTimeSpaced = useMemo(() => {
       if (!marathonPb) return '-- : -- : --';
@@ -325,14 +354,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
       window.setTimeout(() => setTicketSaved(false), 2400);
     };
 
-    const handleQuickAction = () => {
-      const trimmed = quickQuery.trim();
-      if (trimmed) {
-        onSearchSubmit(trimmed);
-      }
-      document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' });
-    };
-
     return (
       <section
         id="motion-stage"
@@ -413,9 +434,9 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           >
             <button
               type="button"
-              onClick={() => onSelectSector(null)}
-              aria-label="重置视图并查看全部轨迹"
-              title="全部轨迹总览"
+              onClick={onResetFocus}
+              aria-label="重置视图并显示最新一次跑步"
+              title="回到最新一次跑步"
               className="flex-1 h-12 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-opacity hover:opacity-95"
               style={{ backgroundColor: 'var(--iris-bright)', color: '#ffffff' }}
             >
@@ -675,8 +696,8 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
           </div>
 
           {/* -----------------------------------------------------------------
-              PLATE 6: RECENT 5 RUNS DATE STRIP (`08 11 14 17 [19·] ...`)
-              Clicking any day switches the linked Single-Run Map Card below.
+              PLATE 6: YEARLY MONTHLY MILEAGE BAR CHART (e.g. 2026 月跑量)
+              Clean 12-month Swiss vertical bar strip; hover or tap any month.
               ----------------------------------------------------------------- */}
           <div
             ref={(el) => {
@@ -688,74 +709,95 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
               boxShadow: 'var(--plate-shadow)',
               ...getPlateTransform('dates'),
             }}
-            className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[96px] rounded-[4px] border px-3.5 py-3 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[96px] rounded-[4px] border px-3.5 py-2.5 flex flex-col justify-between gap-2 min-[1100px]:gap-0"
           >
-            <div className="flex items-center justify-between gap-1" role="group" aria-label="切换最近 5 次跑步记录">
-              {recentRuns.map((run) => {
-                const active = displayRun?.id === run.id;
-                const dayLabel = run.date.slice(8, 10);
+            <div className="flex items-baseline justify-between gap-2">
+              <span
+                className="text-[11px] font-cjk font-semibold"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                <span className="font-din">{chartYear}</span> 月跑量
+              </span>
+              {activeBarBucket && (
+                <span className="font-din text-[11px] font-semibold">
+                  <span className="font-cjk" style={{ color: 'var(--iris)' }}>
+                    {activeBarBucket.monthIndex + 1}月
+                  </span>
+                  <span className="mx-1" style={{ color: 'var(--ink-muted)' }}>
+                    ·
+                  </span>
+                  <span style={{ color: 'var(--ink)' }}>
+                    {formatDistance(activeBarBucket.distanceKm, 1)} km
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div
+              className="flex items-end justify-between gap-1 h-[48px]"
+              role="group"
+              aria-label={`${chartYear} 年 12 个月跑量柱状图`}
+            >
+              {monthlyBuckets.map((bucket) => {
+                const isActive = bucket.monthIndex === activeMonthBarIdx;
+                const hasRuns = bucket.distanceKm > 0;
+                const heightPct = hasRuns
+                  ? Math.max(14, Math.round((bucket.distanceKm / maxMonthlyKm) * 100))
+                  : 8;
+                const showTick =
+                  bucket.monthIndex === 0 ||
+                  bucket.monthIndex === 3 ||
+                  bucket.monthIndex === 6 ||
+                  bucket.monthIndex === 9 ||
+                  bucket.monthIndex === 11;
+
                 return (
                   <button
-                    key={run.id}
+                    key={bucket.monthIndex}
                     type="button"
-                    aria-pressed={active}
-                    aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
-                    title={`${run.date} · ${run.title}`}
-                    onClick={() => onSelectRecentRun(run)}
-                    className={`w-10 h-11 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                      active ? '' : 'hover:bg-[var(--surface-subtle)]'
-                    }`}
-                    style={{
-                      backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
-                      color: active ? '#ffffff' : 'var(--ink-secondary)',
-                    }}
+                    aria-pressed={isActive}
+                    aria-label={`${chartYear}年${bucket.monthIndex + 1}月 ${formatDistance(bucket.distanceKm, 1)}公里 ${bucket.runCount}次`}
+                    onMouseEnter={() => setActiveMonthBarIdx(bucket.monthIndex)}
+                    onFocus={() => setActiveMonthBarIdx(bucket.monthIndex)}
+                    onClick={() => setActiveMonthBarIdx(bucket.monthIndex)}
+                    className="flex-1 h-full flex flex-col items-center justify-end gap-1 cursor-pointer group/bar focus-visible:outline-1 focus-visible:outline-[var(--iris)] rounded-[2px]"
                   >
-                    <span className="font-din text-xs font-semibold">
-                      {dayLabel}
-                    </span>
+                    <div className="w-full flex-1 flex items-end justify-center">
+                      <span
+                        className="w-full max-[639px]:max-w-[16px] sm:max-[1099px]:max-w-[28px] min-[1100px]:max-w-[12px] rounded-t-[2px] transition-all duration-150"
+                        style={{
+                          height: `${heightPct}%`,
+                          backgroundColor: isActive
+                            ? 'var(--iris-bright)'
+                            : hasRuns
+                              ? theme === 'light'
+                                ? 'rgba(17, 18, 20, 0.22)'
+                                : 'rgba(243, 244, 246, 0.26)'
+                              : 'var(--line)',
+                        }}
+                      />
+                    </div>
                     <span
-                      className="w-1 h-1 rounded-[1px]"
-                      style={{ backgroundColor: active ? '#ffffff' : 'transparent' }}
-                    />
+                      className={`font-din text-[11px] leading-none ${
+                        showTick || isActive ? 'opacity-100' : 'opacity-100 min-[1100px]:opacity-0'
+                      }`}
+                      style={{
+                        color: isActive ? 'var(--iris)' : 'var(--ink-muted)',
+                      }}
+                    >
+                      {bucket.monthIndex + 1}
+                    </span>
                   </button>
                 );
               })}
-
-              <button
-                type="button"
-                onClick={() =>
-                  document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' })
-                }
-                aria-label="下滑查看全部跑步记录"
-                title="查看全部跑步记录"
-                className="w-8 h-11 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer hover:bg-[var(--surface-subtle)]"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                ···
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 text-[11px] px-1">
-              <span
-                className="font-cjk truncate"
-                style={{ color: 'var(--ink-secondary)' }}
-              >
-                {displayRun ? displayRun.title : '最近跑步'}
-              </span>
-              <span
-                className="font-din shrink-0"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                {displayRun ? displayRun.date.slice(0, 7).replace('-', '.') : ''}
-              </span>
             </div>
           </div>
 
           {/* -----------------------------------------------------------------
-              PLATE 7: WIDE CANTILEVERED DUAL-PANEL RUN & REAL MAP PLATE
+              PLATE 7: UNIFIED DUAL-PANEL RUN & REAL MAP TICKET PLATE
               Left half: Full-bleed Architectural Street Map + Horizontal Progressive Blur + DINish Metric
               Center: Top & Bottom 45° Ticket V-Notches + Tip-to-Tip Vertical Dashed Periwinkle Seam
-              Right half: 4 City Pills + Search Action Box
+              Right half: Connected Recent 5 Runs Date Strip (`18 19 20 21 [22·] ···`) + Run Details
               ----------------------------------------------------------------- */}
           <div
             ref={(el) => {
@@ -768,7 +810,7 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   : 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
               ...getPlateTransform('run'),
             }}
-            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
+            className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
             <div
               style={{
@@ -790,7 +832,6 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                   <RealStreetMap
                     runs={displayRun ? [displayRun] : []}
                     focusedRun={displayRun}
-                    highlightedRunIds={highlightedRunIds}
                     theme={theme}
                     mapStyle="minimal"
                     interactive={false}
@@ -877,65 +918,93 @@ export const MotionBentoStage = forwardRef<MotionStageHandle, MotionBentoStagePr
                 </div>
               </div>
 
-              {/* Right Half: Corridor Chips + Search Box (padded slightly inward from V-notch apex) */}
+              {/* Right Half: Connected Recent 5 Runs Date Strip + Selected Run Metadata */}
               <div
-                className="sm:col-span-6 p-3.5 sm:pl-6 sm:pr-4 sm:py-4 border-t sm:border-t-0 border-dashed flex flex-col justify-between gap-2.5"
+                className="sm:col-span-6 p-4 sm:pl-6 sm:pr-5 sm:py-4 border-t sm:border-t-0 border-dashed flex flex-col justify-between gap-3"
                 style={{ borderColor: 'var(--iris)' }}
               >
-                {/* 4 Stacked Corridor / City Filter Tags (echoing the 4 prompt chips in Dribbble!) */}
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="常跑城市快速切换">
-                  {stats.sectors.map((sec) => {
-                    const active = activeSectorKey === sec.key;
+                {/* Top: Recent 5 Runs Calendar Strip (`18 19 20 21 [22·] ···`) directly linked to Left Map */}
+                <div
+                  className="flex items-center justify-between gap-1"
+                  role="group"
+                  aria-label="切换最近 5 次跑步记录"
+                >
+                  {recentRuns.map((run) => {
+                    const active = displayRun?.id === run.id;
+                    const dayLabel = run.date.slice(8, 10);
                     return (
                       <button
-                        key={sec.key}
+                        key={run.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => onSelectSector(active ? null : sec)}
-                        className="px-2.5 py-1.5 rounded-[3px] border text-xs font-cjk transition-colors cursor-pointer whitespace-nowrap"
+                        aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
+                        title={`${run.date} · ${run.title}`}
+                        onClick={() => onSelectRecentRun(run)}
+                        className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                          active ? '' : 'hover:bg-[var(--surface-subtle)]'
+                        }`}
                         style={{
-                          backgroundColor: active ? 'var(--iris-bright)' : 'var(--surface)',
-                          borderColor: active ? 'var(--iris-bright)' : 'var(--line-strong)',
-                          color: active ? '#ffffff' : 'var(--ink)',
+                          backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
+                          color: active ? '#ffffff' : 'var(--ink-secondary)',
                         }}
                       >
-                        {sec.name}{' '}
-                        <span className="font-din opacity-80">{formatDistance(sec.totalKm, 0)}km</span>
+                        <span className="font-din text-xs font-semibold">{dayLabel}</span>
+                        <span
+                          className="w-1 h-1 rounded-[1px]"
+                          style={{ backgroundColor: active ? '#ffffff' : 'transparent' }}
+                        />
                       </button>
                     );
                   })}
-                </div>
 
-                {/* Search Input + Solid Periwinkle Action Square (echoing "Ask anything" + [↑]) */}
-                <div className="flex items-stretch gap-1.5">
-                  <input
-                    type="text"
-                    value={quickQuery}
-                    onChange={(e) => setQuickQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleQuickAction();
-                    }}
-                    aria-label="搜路线名或日期"
-                    placeholder="搜路线名或日期…"
-                    className="flex-1 min-h-[42px] px-3 rounded-[4px] border text-xs font-cjk bg-transparent outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--iris)]"
-                    style={{
-                      borderColor: 'var(--line-strong)',
-                      color: 'var(--ink)',
-                    }}
-                  />
                   <button
                     type="button"
-                    onClick={handleQuickAction}
-                    aria-label={quickQuery.trim() ? '搜索跑步记录' : '跳转查看全部跑步记录'}
-                    title={quickQuery.trim() ? '搜索记录' : '查看全部跑步记录'}
-                    className="w-11 min-h-[42px] rounded-[4px] inline-flex items-center justify-center shrink-0 cursor-pointer transition-opacity hover:opacity-95"
-                    style={{
-                      backgroundColor: 'var(--iris-bright)',
-                      color: '#ffffff',
-                    }}
+                    onClick={() =>
+                      document.getElementById('run-archive')?.scrollIntoView({ behavior: 'smooth' })
+                    }
+                    aria-label="下滑查看全部跑步记录"
+                    title="查看全部跑步记录"
+                    className="w-9 h-12 rounded-[4px] inline-flex items-center justify-center font-din text-xs cursor-pointer hover:bg-[var(--surface-subtle)] shrink-0"
+                    style={{ color: 'var(--ink-muted)' }}
                   >
-                    <ArrowUp className="w-4 h-4 rotate-45" />
+                    ···
                   </button>
+                </div>
+
+                {/* Bottom: Selected Run Title + Date + Type/City/Cadence */}
+                <div
+                  className="pt-3 border-t flex flex-col gap-1"
+                  style={{ borderColor: 'var(--line)' }}
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className="text-sm font-cjk font-bold truncate"
+                      style={{ color: 'var(--ink)' }}
+                    >
+                      {displayRun ? displayRun.title : '最近跑步'}
+                    </span>
+                    <span
+                      className="font-din text-xs shrink-0"
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
+                      {displayRun ? displayRun.date.replace(/-/g, '.') : ''}
+                    </span>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between gap-2 text-xs"
+                    style={{ color: 'var(--ink-secondary)' }}
+                  >
+                    <span className="font-cjk truncate">
+                      {displayRunType}
+                      {displayRunCity ? ` · ${displayRunCity}` : ''}
+                    </span>
+                    <span className="font-din shrink-0" style={{ color: 'var(--ink-muted)' }}>
+                      {displayRun?.cadence ? `${displayRun.cadence} spm` : ''}
+                      {displayRun?.cadence && displayRun?.calories ? ' · ' : ''}
+                      {displayRun?.calories ? `${displayRun.calories} kcal` : ''}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
