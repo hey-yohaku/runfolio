@@ -900,19 +900,19 @@ export function MotionBentoStage({
                   >
                     {displayRun?.avgHr && (
                       <span className="inline-flex items-center gap-1">
-                        <Heart className="w-3 h-3 fill-current" />
+                        <Heart className="w-3 h-3 fill-current" aria-hidden="true" />
                         <span>{displayRun.avgHr}</span>
                       </span>
                     )}
                     {displayRun && (
                       <span className="inline-flex items-center gap-1">
-                        <Footprints className="w-3 h-3" />
+                        <Footprints className="w-3 h-3" aria-hidden="true" />
                         <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
                       </span>
                     )}
                     {displayRun?.elevationGainM !== undefined && (
                       <span className="inline-flex items-center gap-1">
-                        <Mountain className="w-3 h-3" />
+                        <Mountain className="w-3 h-3" aria-hidden="true" />
                         <span>+{displayRun.elevationGainM}m</span>
                       </span>
                     )}
@@ -1159,8 +1159,9 @@ export function MotionBentoStage({
                     </div>
                   )}
                   {marathonPb?.avgHr && (
-                    <div className="font-din text-[11px] text-white/95 mt-0.5">
-                      ♥ {marathonPb.avgHr}
+                    <div className="font-din text-[11px] text-white/95 mt-0.5 inline-flex items-center justify-end gap-1">
+                      <Heart className="w-2.5 h-2.5 fill-current shrink-0" aria-hidden="true" />
+                      <span>{marathonPb.avgHr}</span>
                     </div>
                   )}
                 </div>
