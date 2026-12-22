@@ -47,7 +47,7 @@ export function MarathonPbPlate({
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
               <defs>
                 <pattern id="motion-teeth-top" width="4" height="10" patternUnits="userSpaceOnUse">
-                  <rect x="0" y="0" width="2" height="10" fill="rgb(var(--on-iris-rgb) / 0.92)" />
+                  <rect x="0" y="0" width="2" height="10" fill="rgba(var(--on-iris-rgb), 0.92)" />
                 </pattern>
               </defs>
               <rect width="100%" height="10" fill="url(#motion-teeth-top)" />
@@ -112,7 +112,7 @@ export function MarathonPbPlate({
                       <path
                         d={pbRouteProjection.d}
                         fill="none"
-                        stroke="rgb(var(--on-iris-rgb) / 0.22)"
+                        stroke="rgba(var(--on-iris-rgb), 0.22)"
                         strokeWidth="4.5"
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -174,7 +174,7 @@ export function MarathonPbPlate({
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
               <defs>
                 <pattern id="motion-teeth-bot" width="4" height="10" patternUnits="userSpaceOnUse">
-                  <rect x="0" y="0" width="2" height="10" fill="rgb(var(--on-iris-rgb) / 0.92)" />
+                  <rect x="0" y="0" width="2" height="10" fill="rgba(var(--on-iris-rgb), 0.92)" />
                 </pattern>
               </defs>
               <rect width="100%" height="10" fill="url(#motion-teeth-bot)" />

@@ -25,7 +25,7 @@ const ESRI_DARK_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 const TILE_ATTR =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-const ESRI_ATTR = 'Tiles &copy; Esri';
+const ESRI_ATTR = '&copy; Esri';
 
 export const RealStreetMap = memo(function RealStreetMap({
   runs,
@@ -79,6 +79,10 @@ export const RealStreetMap = memo(function RealStreetMap({
 
     if (zoomVisible && map.zoomControl) {
       map.zoomControl.setPosition(zoomPosition);
+    }
+    // 只保留瓦片来源署名，去掉 Leaflet 前缀与图标
+    if (attrVisible && map.attributionControl) {
+      map.attributionControl.setPrefix(false);
     }
 
     baseLayerGroupRef.current = L.layerGroup().addTo(map);
@@ -242,7 +246,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       const pinSize = isMinimal ? 8 : 10;
       const startIcon = L.divIcon({
         className: '',
-        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid var(--on-iris);box-shadow:0 1px 4px rgb(var(--iris-rgb) / 0.35);"></div>`,
+        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid var(--on-iris);box-shadow:0 1px 4px rgba(var(--iris-rgb), 0.35);"></div>`,
         iconSize: [pinSize, pinSize],
         iconAnchor: [pinSize / 2, pinSize / 2],
       });
