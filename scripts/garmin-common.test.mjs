@@ -297,6 +297,7 @@ test('buildNativeFitSplits 1:1 保留 Garmin 1km 自动计圈与末尾不足 1km
         avg_running_cadence: 90,
         total_ascent: 6,
         intensity: 0,
+        wkt_step_index: 65535, // FIT UINT16_INVALID sentinel on non-workout runs
       },
       {
         total_distance: 1000,
@@ -305,6 +306,7 @@ test('buildNativeFitSplits 1:1 保留 Garmin 1km 自动计圈与末尾不足 1km
         avg_running_cadence: 92,
         total_ascent: 8,
         intensity: 'active',
+        wkt_step_index: 65535,
       },
       {
         total_distance: 1000,
@@ -312,6 +314,7 @@ test('buildNativeFitSplits 1:1 保留 Garmin 1km 自动计圈与末尾不足 1km
         avg_heart_rate: 158,
         avg_running_cadence: 93,
         total_ascent: 4,
+        wkt_step_index: 65535,
       },
       {
         total_distance: 860,
@@ -319,6 +322,16 @@ test('buildNativeFitSplits 1:1 保留 Garmin 1km 自动计圈与末尾不足 1km
         avg_heart_rate: 148,
         avg_running_cadence: 89,
         total_ascent: 0,
+        wkt_step_index: 65535,
+      },
+      // 末尾 <20m && <=12s 按停表延迟微圈被过滤
+      {
+        total_distance: 10.2,
+        total_timer_time: 6.0,
+        avg_heart_rate: 146,
+        avg_running_cadence: 85,
+        intensity: 'active',
+        wkt_step_index: 65535,
       },
       // <1s && <5m 停表瞬间碎片圈被过滤
       {

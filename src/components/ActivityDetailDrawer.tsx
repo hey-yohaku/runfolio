@@ -78,24 +78,13 @@ function normalizeSplitIntensity(raw?: string): SplitIntensityKind | null {
 }
 
 function hasStructuredIntensityList(splits: readonly ExtendedRunSplit[]): boolean {
-  let anyTagged = false;
   for (let i = 0; i < splits.length; i++) {
     const raw = splits[i].intensity?.trim().toLowerCase();
     const kind = normalizeSplitIntensity(raw);
     if (!kind) continue;
-    anyTagged = true;
     if (kind !== 'active' || raw === 'interval') return true;
-    const d = splits[i].distanceKm;
-    if (
-      i < splits.length - 1 &&
-      typeof d === 'number' &&
-      Number.isFinite(d) &&
-      Math.abs(d - 1) >= 0.03
-    ) {
-      return true;
-    }
   }
-  return anyTagged && splits.length === 1;
+  return false;
 }
 
 type ExtendedTelemetryDetail = RunTelemetryDetail & {

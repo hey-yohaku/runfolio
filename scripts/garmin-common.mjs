@@ -451,11 +451,17 @@ function decodeFitLapIntensity(raw) {
   return VALID_SPLIT_INTENSITIES.has(key) ? key : undefined
 }
 
+function hasValidWorkoutStepIndex(raw) {
+  if (raw === undefined || raw === null || raw === '') return false
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 && n < 1000
+}
+
 /**
  * 从 Garmin 原生 FIT 数据 1:1 提取分段（splits）：
- * - 只要 fitData.laps 存在有效计圈（distM > 0 || timerSec > 0，仅过滤 <1s 且 <5m 的停表误触微圈），
+ * - 只要 fitData.laps 存在有效计圈（distM > 0 || timerSec > 0，仅过滤 <1s 且 <5m 的停表误触微圈及末尾 <20m 且 <=12s 的按停表延迟微圈），
  *   无论 1km 自动计圈、3min 间歇、800m 间歇、原地休息还是手动按圈，均 1:1 原样映射为 splits；
- * - 结构化训练（任一 lap 含 wkt_step_index 或非 active 的强度标签）保留每圈 intensity；
+ * - 结构化训练（任一 lap 含有效 wkt_step_index < 1000 或非 active 的强度标签）保留每圈 intensity；
  * - 仅当 fitData.laps 为空时，才回退到手表校准 rec.distance 或 GPS 轨迹 1km 分段。
  */
 export function buildNativeFitSplits(fitData) {
@@ -476,10 +482,20 @@ export function buildNativeFitSplits(fitData) {
     if (timerSec < 1 && distM < 5) return false
     return true
   })
+  while (validLaps.length > 1) {
+    const tail = validLaps[validLaps.length - 1]
+    const tailDistM = Math.max(0, Number(tail.total_distance) || 0)
+    const tailTimerSec = Math.max(0, Number(tail.total_timer_time ?? tail.total_elapsed_time) || 0)
+    if (tailDistM < 20 && tailTimerSec <= 12) {
+      validLaps.pop()
+    } else {
+      break
+    }
+  }
 
   if (validLaps.length > 0) {
     const isStructured = validLaps.some((l) => {
-      if (l.wkt_step_index !== undefined && l.wkt_step_index !== null) return true
+      if (hasValidWorkoutStepIndex(l.wkt_step_index)) return true
       const rawInt = l.intensity
       if (rawInt === 5 || String(rawInt || '').trim().toLowerCase() === 'interval') return true
       const decoded = decodeFitLapIntensity(rawInt)
@@ -516,7 +532,7 @@ export function buildNativeFitSplits(fitData) {
         const decoded = decodeFitLapIntensity(lap.intensity)
         if (decoded && VALID_SPLIT_INTENSITIES.has(decoded)) {
           entry.intensity = decoded
-        } else if (lap.wkt_step_index !== undefined && lap.wkt_step_index !== null && decoded !== 'other') {
+        } else if (hasValidWorkoutStepIndex(lap.wkt_step_index) && decoded !== 'other') {
           entry.intensity = 'active'
         }
       }
