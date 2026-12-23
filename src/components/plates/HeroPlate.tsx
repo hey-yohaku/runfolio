@@ -12,6 +12,9 @@ interface HeroPlateProps {
   stats: SeasonStats;
 }
 
+const HERO_LIGHT_SRC = '/images/hero-runner.jpg?v=3';
+const HERO_DARK_SRC = '/images/hero-runner-dark.jpg?v=2';
+
 const HERO_IMG_LIGHT_CLASS =
   'hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] hero-photo-film select-none';
 const HERO_IMG_DARK_CLASS =
@@ -22,14 +25,14 @@ function HeroPortraitBlurLayer({ className }: { className: string }) {
     <div className={`hero-progressive-layer ${className}`}>
       <div className="absolute -inset-6" style={{ backgroundColor: 'var(--poster-bg)' }} />
       <img
-        src="/images/hero-runner.jpg?v=3"
+        src={HERO_LIGHT_SRC}
         alt=""
         decoding="async"
         draggable={false}
         className={HERO_IMG_LIGHT_CLASS}
       />
       <img
-        src="/images/hero-runner-dark.jpg?v=1"
+        src={HERO_DARK_SRC}
         alt=""
         decoding="async"
         draggable={false}
@@ -56,7 +59,7 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
               style={{ backgroundColor: 'var(--poster-bg)' }}
             >
               <img
-                src="/images/hero-runner.jpg?v=3"
+                src={HERO_LIGHT_SRC}
                 alt="黑白动感奔跑主视觉"
                 fetchPriority="high"
                 decoding="async"
@@ -64,7 +67,7 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
                 className={HERO_IMG_LIGHT_CLASS}
               />
               <img
-                src="/images/hero-runner-dark.jpg?v=1"
+                src={HERO_DARK_SRC}
                 alt=""
                 aria-hidden="true"
                 decoding="async"

@@ -28,10 +28,22 @@ interface CircuitLogSectionProps {
   onYearChange: (year: string) => void;
   runs: RunActivity[];
   isLoading?: boolean;
+  hasError?: boolean;
+  onRetry?: () => void;
   isDemo?: boolean;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
+
+const SORT_OPTIONS: readonly { key: SortKey; label: string }[] = [
+  { key: 'date', label: '日期' },
+  { key: 'distance', label: '距离' },
+  { key: 'pace', label: '配速' },
+  { key: 'duration', label: '用时' },
+  { key: 'hr', label: '心率' },
+  { key: 'cadence', label: '步频' },
+  { key: 'elevation', label: '爬升' },
+];
 
 const INITIAL_VISIBLE_COUNT = 24;
 const LOAD_MORE_BATCH = 40;
@@ -289,13 +301,13 @@ const ArchiveRunRow = memo(function ArchiveRunRow({ run }: { run: RunActivity })
             </span>
           </div>
 
-          {(run.avgHr || run.cadence || run.elevationGainM !== undefined) && (
+          {(Boolean(run.avgHr) || Boolean(run.cadence) || run.elevationGainM !== undefined) && (
             <div
               className="mt-0.5 flex items-center gap-3 text-[11px] font-din whitespace-nowrap"
               style={{ color: 'var(--ink-muted)' }}
             >
-              {run.avgHr && <span>HR {run.avgHr}</span>}
-              {run.cadence && <span>{run.cadence} spm</span>}
+              {Boolean(run.avgHr) && <span>HR {run.avgHr}</span>}
+              {Boolean(run.cadence) && <span>{run.cadence} spm</span>}
               {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
             </div>
           )}
@@ -347,18 +359,25 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   onYearChange,
   runs,
   isLoading = false,
+  hasError = false,
+  onRetry,
   isDemo = false,
 }: CircuitLogSectionProps) {
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const [autoStream, setAutoStream] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('date');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
   const listboxId = useId();
+  const sortListboxId = useId();
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const sortDropdownRef = useRef<HTMLDivElement | null>(null);
+  const sortTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const sortOptionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const yearOptions = useMemo(
@@ -422,6 +441,63 @@ export const CircuitLogSection = memo(function CircuitLogSection({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [dropdownOpen, yearOptions.length]);
+
+  // Focus the currently active sort option when opening the mobile sort dropdown
+  useEffect(() => {
+    if (!sortDropdownOpen) return;
+    const activeIdx = Math.max(
+      0,
+      SORT_OPTIONS.findIndex((opt) => opt.key === sortKey)
+    );
+    const raf = window.requestAnimationFrame(() => {
+      sortOptionRefs.current[activeIdx]?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [sortDropdownOpen, sortKey]);
+
+  useEffect(() => {
+    if (!sortDropdownOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(e.target as Node)) {
+        setSortDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSortDropdownOpen(false);
+        sortTriggerRef.current?.focus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        setSortDropdownOpen(false);
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const activeIdx = sortOptionRefs.current.findIndex((el) => el === document.activeElement);
+        const count = SORT_OPTIONS.length;
+        let nextIdx = activeIdx;
+        if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = count - 1;
+        else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % count;
+        else if (e.key === 'ArrowUp') nextIdx = activeIdx < 0 ? count - 1 : (activeIdx - 1 + count) % count;
+        sortOptionRefs.current[nextIdx]?.focus();
+      }
+    };
+    const handleResize = () => {
+      if (window.innerWidth >= 1100) {
+        setSortDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [sortDropdownOpen]);
 
   const handleSort = useCallback((key: SortKey) => {
     startTransition(() => {
@@ -525,6 +601,11 @@ export const CircuitLogSection = memo(function CircuitLogSection({
     );
   };
 
+  const activeSortLabel =
+    SORT_OPTIONS.find((opt) => opt.key === sortKey)?.label ?? '日期';
+  const ActiveSortDirIcon = sortDir === 'desc' ? ArrowDown : ArrowUp;
+  const isCustomSort = sortKey !== 'date' || sortDir !== 'desc';
+
   return (
     <section
       id="run-archive"
@@ -538,21 +619,21 @@ export const CircuitLogSection = memo(function CircuitLogSection({
           boxShadow: 'var(--plate-shadow)',
         }}
       >
-        {/* Clean single-row Header + Exact-Width Year Dropdown */}
+        {/* Clean single-row Header + Compact Mobile Sort + Exact-Width Year Dropdown */}
         <div
-          className="relative z-20 px-4 py-4 sm:max-[1100px]:px-6 min-[1100px]:px-7 sm:py-5 border-b flex items-center justify-between gap-3 rounded-t-[5px]"
+          className="relative z-20 px-4 py-4 sm:max-[1100px]:px-6 min-[1100px]:px-7 sm:py-5 border-b flex items-center justify-between gap-2.5 sm:gap-3 rounded-t-[5px]"
           style={{ borderColor: 'var(--line)' }}
         >
-          <div className="flex flex-wrap items-baseline gap-3 min-w-0">
-            <h2 className="text-lg sm:text-xl font-cjk font-bold m-0">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 min-w-0">
+            <h2 className="text-lg sm:text-xl font-cjk font-bold m-0 whitespace-nowrap">
               跑步记录
             </h2>
-            <span className="text-xs font-cjk" style={{ color: 'var(--ink-muted)' }}>
+            <span className="text-xs font-cjk whitespace-nowrap" style={{ color: 'var(--ink-muted)' }}>
               <span className="font-din">{sortedRuns.length}</span> 条记录
             </span>
             {isDemo && (
               <span
-                className="text-[11px] font-cjk px-1.5 py-0.5 rounded-[3px]"
+                className="text-[11px] font-cjk px-1.5 py-0.5 rounded-[3px] whitespace-nowrap"
                 style={{ backgroundColor: 'var(--iris-soft)', color: 'var(--iris)' }}
               >
                 示例数据
@@ -560,89 +641,192 @@ export const CircuitLogSection = memo(function CircuitLogSection({
             )}
           </div>
 
-          {/* Compact Year Dropdown: menu width matches trigger width, >=44px mobile touch height */}
-          <div ref={dropdownRef} className="relative w-[88px] shrink-0">
-            <button
-              ref={triggerRef}
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={dropdownOpen}
-              aria-controls={dropdownOpen ? listboxId : undefined}
-              aria-label="按年份筛选活动"
-              onClick={() => setDropdownOpen((open) => !open)}
-              onKeyDown={(e) => {
-                if (!dropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-                  e.preventDefault();
-                  setDropdownOpen(true);
-                }
-              }}
-              className="w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[36px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
-              style={{
-                backgroundColor: 'var(--surface-subtle)',
-                borderColor: dropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
-                color: 'var(--ink)',
-              }}
-            >
-              <span className={selectedYear === 'ALL' ? 'font-cjk' : 'font-din'}>
-                {selectedYear === 'ALL' ? '全部' : selectedYear}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
-                  dropdownOpen ? 'rotate-180' : ''
-                }`}
-                style={{ color: 'var(--ink-secondary)' }}
-              />
-            </button>
-
-            {dropdownOpen && (
-              <div
-                id={listboxId}
-                role="listbox"
-                aria-label="选择年份"
-                className="popover-menu absolute left-0 top-[calc(100%+3px)] w-full z-30 p-0.5 rounded-[4px] border flex flex-col"
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Compact Mobile & Tablet Sort Dropdown (< 1100px where the 8-col sort header is hidden) */}
+            <div ref={sortDropdownRef} className="relative min-[1100px]:hidden w-[86px] sm:w-[94px] shrink-0">
+              <button
+                ref={sortTriggerRef}
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={sortDropdownOpen}
+                aria-controls={sortDropdownOpen ? sortListboxId : undefined}
+                aria-label={`排序方式：按${activeSortLabel}${sortDir === 'desc' ? '降序' : '升序'}`}
+                onClick={() => {
+                  setDropdownOpen(false);
+                  setSortDropdownOpen((open) => !open);
+                }}
+                onKeyDown={(e) => {
+                  if (!sortDropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                    e.preventDefault();
+                    setDropdownOpen(false);
+                    setSortDropdownOpen(true);
+                  }
+                }}
+                className="w-full min-h-[44px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1 text-xs font-cjk font-semibold cursor-pointer transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
                 style={{
-                  backgroundColor: 'var(--surface)',
-                  borderColor: 'var(--line-strong)',
-                  boxShadow: 'var(--plate-shadow)',
+                  backgroundColor: 'var(--surface-subtle)',
+                  borderColor: sortDropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
+                  color: 'var(--ink)',
                 }}
               >
-                {yearOptions.map((yr, idx) => {
-                  const active = selectedYear === yr;
-                  return (
-                    <button
-                      key={yr}
-                      ref={(el) => {
-                        optionRefs.current[idx] = el;
-                      }}
-                      type="button"
-                      role="option"
-                      tabIndex={active ? 0 : -1}
-                      aria-selected={active}
-                      onClick={() => {
-                        onYearChange(yr);
-                        setDropdownOpen(false);
-                        triggerRef.current?.focus();
-                      }}
-                      className={`w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[34px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:-outline-offset-2 ${
-                        active
-                          ? 'focus-visible:outline-[var(--on-iris)]'
-                          : 'hover:bg-[var(--surface-hover)]'
-                      }`}
-                      style={{
-                        backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
-                        color: active ? 'var(--on-iris)' : 'var(--ink)',
-                      }}
-                    >
-                      <span className={yr === 'ALL' ? 'font-cjk' : 'font-din'}>
-                        {yr === 'ALL' ? '全部' : yr}
-                      </span>
-                      {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span>{activeSortLabel}</span>
+                  <ActiveSortDirIcon
+                    aria-hidden="true"
+                    className="w-3 h-3 shrink-0"
+                    style={{ color: isCustomSort ? 'var(--iris)' : 'var(--ink-secondary)' }}
+                  />
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
+                    sortDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                  style={{ color: 'var(--ink-secondary)' }}
+                />
+              </button>
+
+              {sortDropdownOpen && (
+                <div
+                  id={sortListboxId}
+                  role="listbox"
+                  aria-label="选择排序方式"
+                  className="popover-menu absolute right-0 top-[calc(100%+3px)] w-[132px] z-30 p-0.5 rounded-[4px] border flex flex-col"
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--line-strong)',
+                    boxShadow: 'var(--plate-shadow)',
+                  }}
+                >
+                  {SORT_OPTIONS.map((opt, idx) => {
+                    const active = sortKey === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        ref={(el) => {
+                          sortOptionRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="option"
+                        tabIndex={active ? 0 : -1}
+                        aria-selected={active}
+                        onClick={() => {
+                          handleSort(opt.key);
+                          setSortDropdownOpen(false);
+                          sortTriggerRef.current?.focus();
+                        }}
+                        className={`w-full min-h-[44px] px-2.5 rounded-[3px] flex items-center justify-between text-xs font-cjk font-semibold cursor-pointer transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:-outline-offset-2 ${
+                          active
+                            ? 'focus-visible:outline-[var(--on-iris)]'
+                            : 'hover:bg-[var(--surface-hover)]'
+                        }`}
+                        style={{
+                          backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
+                          color: active ? 'var(--on-iris)' : 'var(--ink)',
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                        {active && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium opacity-95">
+                            <span>{sortDir === 'desc' ? '降序' : '升序'}</span>
+                            <ActiveSortDirIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Compact Year Dropdown: menu width matches trigger width, >=44px mobile touch height */}
+            <div ref={dropdownRef} className="relative w-[78px] sm:w-[88px] shrink-0">
+              <button
+                ref={triggerRef}
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={dropdownOpen}
+                aria-controls={dropdownOpen ? listboxId : undefined}
+                aria-label="按年份筛选活动"
+                onClick={() => {
+                  setSortDropdownOpen(false);
+                  setDropdownOpen((open) => !open);
+                }}
+                onKeyDown={(e) => {
+                  if (!dropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                    e.preventDefault();
+                    setSortDropdownOpen(false);
+                    setDropdownOpen(true);
+                  }
+                }}
+                className="w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[36px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
+                style={{
+                  backgroundColor: 'var(--surface-subtle)',
+                  borderColor: dropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
+                  color: 'var(--ink)',
+                }}
+              >
+                <span className={selectedYear === 'ALL' ? 'font-cjk' : 'font-din'}>
+                  {selectedYear === 'ALL' ? '全部' : selectedYear}
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
+                    dropdownOpen ? 'rotate-180' : ''
+                  }`}
+                  style={{ color: 'var(--ink-secondary)' }}
+                />
+              </button>
+
+              {dropdownOpen && (
+                <div
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="选择年份"
+                  className="popover-menu absolute right-0 top-[calc(100%+3px)] min-w-full w-full z-30 p-0.5 rounded-[4px] border flex flex-col"
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--line-strong)',
+                    boxShadow: 'var(--plate-shadow)',
+                  }}
+                >
+                  {yearOptions.map((yr, idx) => {
+                    const active = selectedYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        ref={(el) => {
+                          optionRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="option"
+                        tabIndex={active ? 0 : -1}
+                        aria-selected={active}
+                        onClick={() => {
+                          onYearChange(yr);
+                          setDropdownOpen(false);
+                          triggerRef.current?.focus();
+                        }}
+                        className={`w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[34px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:-outline-offset-2 ${
+                          active
+                            ? 'focus-visible:outline-[var(--on-iris)]'
+                            : 'hover:bg-[var(--surface-hover)]'
+                        }`}
+                        style={{
+                          backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
+                          color: active ? 'var(--on-iris)' : 'var(--ink)',
+                        }}
+                      >
+                        <span className={yr === 'ALL' ? 'font-cjk' : 'font-din'}>
+                          {yr === 'ALL' ? '全部' : yr}
+                        </span>
+                        {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -664,9 +848,29 @@ export const CircuitLogSection = memo(function CircuitLogSection({
           <div className="flex justify-end">{renderSortHeader('elevation', '爬升')}</div>
         </div>
 
-        {/* Loading Placeholders, Empty State, or Memoized Run Rows */}
+        {/* Loading Placeholders, Error Recovery, Empty State, or Memoized Run Rows */}
         {isLoading ? (
           LOADING_SKELETON_ROWS
+        ) : hasError ? (
+          <div role="alert" className="px-6 py-12 text-center flex flex-col items-center gap-3.5">
+            <p className="text-sm font-cjk m-0" style={{ color: 'var(--ink-secondary)' }}>
+              跑步数据加载失败，请检查网络后重试。
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="min-h-[44px] min-[1100px]:min-h-[36px] px-4 rounded-[4px] border inline-flex items-center justify-center text-xs font-cjk font-semibold cursor-pointer transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
+                style={{
+                  backgroundColor: 'var(--surface-subtle)',
+                  borderColor: 'var(--line-strong)',
+                  color: 'var(--ink)',
+                }}
+              >
+                重新加载
+              </button>
+            )}
+          </div>
         ) : shown.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-cjk m-0" style={{ color: 'var(--ink-secondary)' }}>

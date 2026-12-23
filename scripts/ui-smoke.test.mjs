@@ -12,6 +12,7 @@ test.before(async () => {
   server = await createServer({
     server: { middlewareMode: true },
     appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
     logLevel: 'error',
   });
 });
@@ -69,7 +70,45 @@ test('CircuitLogSection 渲染记录、示例数据标识与排序按钮', async
   assert.match(html, /晨跑间歇/);
   assert.match(html, /示例数据/);
   assert.match(html, /1<\/span> 条记录/);
+  assert.match(html, /aria-label="排序方式：按日期降序"/);
   assert.match(html, /aria-label="按距离排序，点击排序"/);
+});
+
+test('CircuitLogSection 加载失败渲染可重试告警而非空状态', async () => {
+  const { CircuitLogSection } = await server.ssrLoadModule(
+    '/src/components/CircuitLogSection.tsx'
+  );
+  const html = renderToStaticMarkup(
+    React.createElement(CircuitLogSection, {
+      years: [],
+      selectedYear: 'ALL',
+      onYearChange: () => {},
+      runs: [],
+      isLoading: false,
+      hasError: true,
+      onRetry: () => {},
+    })
+  );
+  assert.match(html, /role="alert"/);
+  assert.match(html, /跑步数据加载失败/);
+  assert.match(html, /重新加载/);
+  assert.doesNotMatch(html, /当前年份暂无跑步记录/);
+});
+
+test('HeroPlate 渲染亮色与压缩暗色双主视觉及版本号', async () => {
+  const { HeroPlate } = await server.ssrLoadModule('/src/components/plates/HeroPlate.tsx');
+  const { computeSeasonStats } = await server.ssrLoadModule('/src/utils/storyInsights.ts');
+  const html = renderToStaticMarkup(
+    React.createElement(HeroPlate, {
+      plateRef: () => {},
+      isAnimating: false,
+      athlete: 'Gavin',
+      isLoading: false,
+      stats: computeSeasonStats([]),
+    })
+  );
+  assert.match(html, /\/images\/hero-runner\.jpg\?v=3/);
+  assert.match(html, /\/images\/hero-runner-dark\.jpg\?v=2/);
 });
 
 test('CircuitLogSection 空数据渲染空状态', async () => {

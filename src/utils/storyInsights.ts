@@ -142,6 +142,33 @@ export function extractAvailableYears(runs: RunActivity[]): string[] {
   return Array.from(set).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
 }
 
+export function resolveChartYear(
+  availableYears: readonly string[],
+  currentYear: string
+): string {
+  return availableYears.length > 0 && !availableYears.includes(currentYear)
+    ? availableYears[0]
+    : currentYear;
+}
+
+export function resolveDefaultMonthIndex(
+  chartYear: string,
+  currentYear: string,
+  currentMonthIndex: number,
+  months: readonly MonthlyBucket[],
+  peakMonthIndex: number
+): number {
+  if (chartYear === currentYear) {
+    return Math.max(0, Math.min(11, currentMonthIndex));
+  }
+  for (let i = months.length - 1; i >= 0; i--) {
+    if (months[i] && months[i].distanceKm > 0) {
+      return i;
+    }
+  }
+  return Math.max(0, Math.min(11, peakMonthIndex));
+}
+
 export function computeSeasonStats(runs: RunActivity[]): SeasonStats {
   let totalDistanceKm = 0;
   let totalDurationSec = 0;

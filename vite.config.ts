@@ -13,13 +13,33 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function purgeMacMetadataFiles(dir: string): void {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      purgeMacMetadataFiles(fullPath);
+    } else if (entry.name === '.DS_Store' || entry.name.startsWith('._')) {
+      try {
+        fs.rmSync(fullPath, { force: true });
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
+}
+
 /**
  * Injects a factual, zero-JS semantic HTML summary into <noscript> at build time
  * so non-JS crawlers (Baidu, WeChat, curl, LLM fetchers) index real Garmin running telemetry.
  */
 function seoSnapshotPlugin(): Plugin {
+  let outDir = path.resolve(process.cwd(), 'dist');
   return {
     name: 'runfolio-seo-snapshot',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
     transformIndexHtml(html) {
       const dataPath = path.resolve(process.cwd(), 'data/activities.json');
       if (!fs.existsSync(dataPath)) return html;
@@ -73,7 +93,7 @@ function seoSnapshotPlugin(): Plugin {
 
         const noscript = [
           '    <noscript>',
-          '      <main style="max-width:720px;margin:40px auto;padding:0 20px;font-family:-apple-system,sans-serif;line-height:1.7;color:#111318;">',
+          '      <main style="max-width:720px;margin:40px auto;padding:0 20px;font-family:-apple-system,sans-serif;line-height:1.7;color:inherit;">',
           '        <h1>Runfolio - Gavin running journal</h1>',
           `        <p>Gavin 的个人跑步日志，累计跑步 ${runs.length} 次、总跑量 ${totalKm} km、累计爬升 ${totalElev} m${pbClock ? `，全马 PB ${pbClock}` : ''}。数据同步自 Garmin Personal API。</p>`,
           '        <h2>最近跑步记录</h2>',
@@ -89,6 +109,9 @@ function seoSnapshotPlugin(): Plugin {
       } catch {
         return html;
       }
+    },
+    closeBundle() {
+      purgeMacMetadataFiles(outDir);
     },
   };
 }

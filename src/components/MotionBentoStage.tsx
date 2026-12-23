@@ -596,13 +596,12 @@ export function MotionBentoStage({
   }, [marathonPb]);
 
   const pbDateDot = useMemo(() => {
-    if (isLoading) return '--.--.----';
-    const iso = marathonPb?.date ?? stats.latestRun?.date;
-    if (!iso) return '--.--.----';
+    if (isLoading || !marathonPb?.date) return '--.--.----';
+    const iso = marathonPb.date;
     const parts = iso.split('-');
     if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
     return iso.replace(/-/g, '.');
-  }, [isLoading, marathonPb, stats.latestRun]);
+  }, [isLoading, marathonPb]);
 
   const pbDistanceLabel = marathonPb?.distanceKm
     ? `${marathonPb.distanceKm.toFixed(3)} KM`

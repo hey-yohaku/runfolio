@@ -5,6 +5,8 @@ import {
   computeMarathonPb,
   computeSeasonStats,
   extractAvailableYears,
+  resolveChartYear,
+  resolveDefaultMonthIndex,
 } from './utils/storyInsights';
 import { MotionBentoStage } from './components/MotionBentoStage';
 import { CircuitLogSection } from './components/CircuitLogSection';
@@ -64,6 +66,7 @@ export function App() {
   const [dataset, setDataset] = useState<RunsDataset>(EMPTY_DATASET);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
@@ -113,10 +116,13 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    setIsLoading(true);
+    setLoadError(false);
     loadRunsDataset()
       .then((loaded) => {
         if (!active) return;
         setDataset(loaded);
+        setLoadError(false);
         setIsLoading(false);
       })
       .catch(() => {
@@ -128,6 +134,10 @@ export function App() {
     return () => {
       active = false;
     };
+  }, [retryToken]);
+
+  const handleRetryLoad = useCallback(() => {
+    setRetryToken((n) => n + 1);
   }, []);
 
   const runById = useMemo(() => {
@@ -208,12 +218,22 @@ export function App() {
 
   const allStats = useMemo(() => computeSeasonStats(dataset.runs), [dataset.runs]);
 
-  const chartYear =
-    availableYears[0] && availableYears[0] > CURRENT_YEAR ? availableYears[0] : CURRENT_YEAR;
+  const chartYear = resolveChartYear(availableYears, CURRENT_YEAR);
   const chartYearStats = useMemo(() => {
     const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
     return computeSeasonStats(yearRuns);
   }, [dataset.runs, chartYear]);
+  const defaultMonthIndex = useMemo(
+    () =>
+      resolveDefaultMonthIndex(
+        chartYear,
+        CURRENT_YEAR,
+        CURRENT_MONTH_INDEX,
+        chartYearStats.months,
+        chartYearStats.peakMonthIndex
+      ),
+    [chartYear, chartYearStats.months, chartYearStats.peakMonthIndex]
+  );
 
   const marathonPbBase = useMemo(
     () => computeMarathonPb(dataset.runs, dataset.marathonPb),
@@ -370,34 +390,26 @@ export function App() {
     setFocusedRunId(run.id);
   }, []);
 
+  const hasInitialLoadError = loadError && dataset.runs.length === 0;
+
   return (
     <div className="min-h-screen">
       <main>
         <MotionBentoStage
           chartYear={chartYear}
           monthlyBuckets={chartYearStats.months}
-          defaultMonthIndex={CURRENT_MONTH_INDEX}
+          defaultMonthIndex={defaultMonthIndex}
           athlete={dataset.athlete}
           runs={dataset.runs}
           stats={allStats}
           marathonPb={marathonPb}
           focusedRun={displayRun}
-          isLoading={isLoading}
+          isLoading={isLoading || hasInitialLoadError}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSelectRecentRun={handleSelectRecentRun}
           onPrefetchRun={prefetchRunRoute}
         />
-
-        {loadError && (
-          <div
-            role="alert"
-            className="mx-auto w-full max-sm:max-w-[460px] sm:max-[1100px]:max-w-[680px] min-[1100px]:max-w-[1060px] px-4 sm:px-6 pb-2 text-xs font-cjk"
-            style={{ color: 'var(--ink-muted)' }}
-          >
-            跑步数据加载失败，请稍后刷新页面。
-          </div>
-        )}
 
         <CircuitLogSection
           years={availableYears}
@@ -406,6 +418,8 @@ export function App() {
           onYearChange={handleYearChange}
           runs={filteredRuns}
           isLoading={isLoading}
+          hasError={hasInitialLoadError}
+          onRetry={handleRetryLoad}
           isDemo={dataset.source === 'mock'}
         />
       </main>

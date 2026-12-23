@@ -174,10 +174,10 @@ export const MarathonPbPlate = memo(function MarathonPbPlate({
                       {pbCityLabel}
                     </div>
                   )}
-                  {marathonPb?.avgHr && (
+                  {Boolean(marathonPb?.avgHr) && (
                     <div className="font-din text-[11px] opacity-95 mt-0.5 inline-flex items-center justify-end gap-1">
                       <Heart className="w-2.5 h-2.5 fill-current shrink-0" aria-hidden="true" />
-                      <span>{marathonPb.avgHr}</span>
+                      <span>{marathonPb?.avgHr}</span>
                     </div>
                   )}
                 </div>
