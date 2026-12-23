@@ -48,12 +48,55 @@ export interface ActivityDetailDrawerProps {
   onClose: () => void;
 }
 
+type SplitIntensityKind = 'warmup' | 'active' | 'rest' | 'recovery' | 'cooldown';
+
 type ExtendedRunSplit = RunSplit & {
   lapIndex?: number;
   distanceKm?: number;
   durationSec?: number;
   cadence?: number;
+  intensity?: string;
 };
+
+const INTENSITY_LABEL_ZH: Record<SplitIntensityKind, string> = {
+  warmup: '热身',
+  active: '间歇',
+  rest: '休息',
+  recovery: '恢复',
+  cooldown: '放松',
+};
+
+function normalizeSplitIntensity(raw?: string): SplitIntensityKind | null {
+  if (!raw) return null;
+  const v = raw.trim().toLowerCase();
+  if (v === 'warmup' || v === 'warm_up') return 'warmup';
+  if (v === 'active' || v === 'interval' || v === 'work') return 'active';
+  if (v === 'rest') return 'rest';
+  if (v === 'recovery') return 'recovery';
+  if (v === 'cooldown' || v === 'cool_down') return 'cooldown';
+  return null;
+}
+
+function hasStructuredIntensityList(splits: readonly ExtendedRunSplit[]): boolean {
+  let anyTagged = false;
+  for (let i = 0; i < splits.length; i++) {
+    const raw = splits[i].intensity?.trim().toLowerCase();
+    const kind = normalizeSplitIntensity(raw);
+    if (!kind) continue;
+    anyTagged = true;
+    if (kind !== 'active' || raw === 'interval') return true;
+    const d = splits[i].distanceKm;
+    if (
+      i < splits.length - 1 &&
+      typeof d === 'number' &&
+      Number.isFinite(d) &&
+      Math.abs(d - 1) >= 0.03
+    ) {
+      return true;
+    }
+  }
+  return anyTagged && splits.length === 1;
+}
 
 type ExtendedTelemetryDetail = RunTelemetryDetail & {
   splits: ExtendedRunSplit[];
@@ -170,46 +213,51 @@ function buildMonotoneCubicPath(pts: readonly [number, number][]): string {
   return d;
 }
 
-function buildXAxisTickIndices(splits: readonly RunSplit[], plotW: number): number[] {
-  const n = splits.length;
+function formatCumKmTick(km: number): string {
+  const rounded = Math.round(Math.max(0, km) * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}K` : `${rounded.toFixed(1)}K`;
+}
+
+function buildXAxisTickIndices(
+  cumKm: readonly number[],
+  xOffsetsPx: readonly number[],
+  plotW: number
+): number[] {
+  const n = cumKm.length;
   if (n <= 1) return n === 1 ? [0] : [];
   const minGapPx = 38;
-  const maxIntervals = Math.max(2, Math.floor(plotW / minGapPx));
-  const rawStep = Math.ceil((n - 1) / maxIntervals);
-  const niceSteps = [1, 2, 5, 10, 15, 20];
-  const step = niceSteps.find((s) => s >= rawStep) ?? rawStep;
+  if (plotW < minGapPx) return [0];
+
+  const totalSpanKm = Math.max(0, cumKm[n - 1] - cumKm[0]);
+  const maxIntervals = Math.max(2, Math.floor(plotW / 44));
+  const rawStep = totalSpanKm > 0 ? totalSpanKm / maxIntervals : 1;
+  const niceSteps = [1, 2, 3, 5, 10, 15, 20];
+  const step = niceSteps.find((s) => s >= rawStep) ?? Math.max(1, Math.ceil(rawStep));
 
   const indices: number[] = [0];
-  for (let i = 1; i < n - 1; i++) {
-    const km = splits[i].km;
-    const matchesStep = step === 1 ? true : km % step === 0;
-    if (!matchesStep) continue;
-    const xCur = (i / (n - 1)) * plotW;
-    const xPrev = (indices[indices.length - 1] / (n - 1)) * plotW;
-    if (xCur - xPrev >= minGapPx * 0.85 && plotW - xCur >= minGapPx * 0.85) {
-      indices.push(i);
+  if (n > 2 && totalSpanKm > 0) {
+    const firstMark = Math.max(step, Math.ceil(cumKm[0] / step) * step);
+    for (let m = firstMark; m < cumKm[n - 1]; m += step) {
+      let bestIdx = -1;
+      let bestDiff = Infinity;
+      for (let i = indices[indices.length - 1] + 1; i < n - 1; i++) {
+        const diff = Math.abs(cumKm[i] - m);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx > 0) {
+        const xCur = xOffsetsPx[bestIdx];
+        const xPrev = xOffsetsPx[indices[indices.length - 1]];
+        if (xCur - xPrev >= minGapPx && plotW - xCur >= minGapPx) {
+          indices.push(bestIdx);
+        }
+      }
     }
   }
   indices.push(n - 1);
   return indices;
-}
-
-function formatSplitAxisKm(
-  splits: readonly ExtendedRunSplit[],
-  idx: number
-): string {
-  const s = splits[idx];
-  if (
-    idx === splits.length - 1 &&
-    typeof s.distanceKm === 'number' &&
-    Number.isFinite(s.distanceKm) &&
-    s.distanceKm > 0 &&
-    s.distanceKm < 0.98
-  ) {
-    const baseKm = Math.max(0, (s.km || idx + 1) - 1);
-    return `${formatDistance(baseKm + s.distanceKm, 2)}K`;
-  }
-  return `${s.km}K`;
 }
 
 interface HrElevationChartProps {
@@ -264,15 +312,29 @@ const HrElevationChart = memo(function HrElevationChart({
     hrSegments,
     singleHrDots,
     xTickIndices,
+    cumKm,
+    hasStructuredIntensity,
     pointCoords,
   } = useMemo(() => {
     const n = splits.length;
     const validHrs: number[] = [];
     let maxElev = 0;
+    const cumActual = new Array<number>(n);
+    const cumVisual = new Array<number>(n);
+    let runActual = 0;
+    let runVisual = 0;
     for (let i = 0; i < n; i++) {
       const s = splits[i];
       if (s.hr > 0) validHrs.push(s.hr);
       if (s.elevM > maxElev) maxElev = s.elevM;
+      const rawDist =
+        typeof s.distanceKm === 'number' && Number.isFinite(s.distanceKm)
+          ? Math.max(0, s.distanceKm)
+          : 1;
+      runActual += rawDist;
+      runVisual += rawDist > 0 ? rawDist : 0.05;
+      cumActual[i] = runActual;
+      cumVisual[i] = runVisual;
     }
 
     const hasValidHr = validHrs.length > 0;
@@ -287,7 +349,13 @@ const HrElevationChart = memo(function HrElevationChart({
     const pBottom = padTop + pH;
 
     const hrSpan = Math.max(1, maxH - minH);
-    const toX = (i: number) => left + (i / Math.max(1, n - 1)) * pW;
+    const minVis = n > 0 ? cumVisual[0] : 0;
+    const visSpan = n > 1 ? Math.max(0.0001, cumVisual[n - 1] - minVis) : 1;
+    const xOffsetsPx = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      xOffsetsPx[i] = n > 1 ? ((cumVisual[i] - minVis) / visSpan) * pW : pW * 0.5;
+    }
+    const toX = (i: number) => left + xOffsetsPx[i];
     const toHrY = (hr: number) => padTop + (1 - (hr - minH) / hrSpan) * pH;
     const toElevY = (elev: number) =>
       padTop + (1 - Math.max(0, elev) / eTop) * pH;
@@ -361,23 +429,32 @@ const HrElevationChart = memo(function HrElevationChart({
       elevAreaPath: eArea,
       hrSegments: segments,
       singleHrDots: soloDots,
-      xTickIndices: buildXAxisTickIndices(splits, pW),
+      xTickIndices: buildXAxisTickIndices(cumActual, xOffsetsPx, pW),
+      cumKm: cumActual,
+      hasStructuredIntensity: hasStructuredIntensityList(splits),
       pointCoords: coords,
     };
   }, [splits, chartW]);
 
   const updatePointerIndex = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
-      const n = splits.length;
+      const n = pointCoords.length;
       if (n < 2) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0) return;
       const relX = ((e.clientX - rect.left) / rect.width) * chartW;
-      const ratio = (relX - padLeft) / plotW;
-      const clamped = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))));
-      setActiveIdx((prev) => (prev === clamped ? prev : clamped));
+      let nearest = 0;
+      let minDist = Math.abs(pointCoords[0].x - relX);
+      for (let i = 1; i < n; i++) {
+        const dist = Math.abs(pointCoords[i].x - relX);
+        if (dist < minDist) {
+          minDist = dist;
+          nearest = i;
+        }
+      }
+      setActiveIdx((prev) => (prev === nearest ? prev : nearest));
     },
-    [splits.length, chartW, padLeft, plotW]
+    [pointCoords, chartW]
   );
 
   const handlePointerLeave = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -391,7 +468,13 @@ const HrElevationChart = memo(function HrElevationChart({
   const activeSplit = safeIdx !== null ? splits[safeIdx] : null;
   const activeCoord = safeIdx !== null ? pointCoords[safeIdx] : null;
   const activeRatio =
-    safeIdx !== null && splits.length > 1 ? safeIdx / (splits.length - 1) : 0.5;
+    activeCoord !== null && plotW > 0
+      ? (activeCoord.x - padLeft) / plotW
+      : 0.5;
+  const activeIntensityKind =
+    activeSplit && hasStructuredIntensity
+      ? normalizeSplitIntensity(activeSplit.intensity)
+      : null;
 
   // Keep domain values referenced cleanly for debugging/a11y
   void hrMin;
@@ -513,7 +596,7 @@ const HrElevationChart = memo(function HrElevationChart({
                 fontSize="11"
                 fill="var(--ink-muted)"
               >
-                {formatSplitAxisKm(splits, splitIdx)}
+                {formatCumKmTick(cumKm[splitIdx])}
               </text>
             );
           })}
@@ -580,8 +663,41 @@ const HrElevationChart = memo(function HrElevationChart({
               color: 'var(--ink)',
             }}
           >
-            <div className="font-din font-bold leading-none">
-              {safeIdx !== null ? formatSplitAxisKm(splits, safeIdx) : `${activeSplit.km}K`}
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="font-din font-bold">
+                #{activeSplit.lapIndex ?? activeSplit.km}
+              </span>
+              {activeIntensityKind && (
+                <span
+                  className="rounded-[3px] px-1 py-0.5 text-[10px] font-cjk font-semibold leading-none"
+                  style={{
+                    backgroundColor:
+                      activeIntensityKind === 'rest' ||
+                      activeIntensityKind === 'recovery'
+                        ? 'var(--surface-subtle)'
+                        : 'rgba(var(--iris-rgb), 0.14)',
+                    color:
+                      activeIntensityKind === 'rest' ||
+                      activeIntensityKind === 'recovery'
+                        ? 'var(--ink-muted)'
+                        : 'var(--iris)',
+                  }}
+                >
+                  {INTENSITY_LABEL_ZH[activeIntensityKind]}
+                </span>
+              )}
+              <span
+                className="font-din font-medium"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                {(activeSplit.distanceKm ?? 1).toFixed(2)} km
+              </span>
+            </div>
+            <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--ink-secondary)' }}>
+              配速{' '}
+              <span className="font-din font-semibold" style={{ color: 'var(--ink)' }}>
+                {activeSplit.paceSec > 0 ? formatPace(activeSplit.paceSec) : '--'}
+              </span>
             </div>
             <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--iris)' }}>
               心率{' '}
@@ -595,7 +711,7 @@ const HrElevationChart = memo(function HrElevationChart({
             >
               爬升{' '}
               <span className="font-din font-medium">
-                +{Math.max(0, activeSplit.elevM)} m
+                +{Math.max(0, Math.round(activeSplit.elevM))} m
               </span>
             </div>
           </div>
@@ -616,7 +732,6 @@ export function ActivityDetailDrawer({
   const [latchedTelemetry, setLatchedTelemetry] = useState<
     RunTelemetryDetail | null | undefined
   >(telemetry);
-  const [splitMode, setSplitMode] = useState<'splits' | 'laps'>('splits');
 
   const panelRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -734,7 +849,6 @@ export function ActivityDetailDrawer({
   const isEffectiveLoading = Boolean(run && isTelemetryLoading);
 
   useEffect(() => {
-    setSplitMode('splits');
     if (activeRun?.id && scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -781,23 +895,39 @@ export function ActivityDetailDrawer({
     return [];
   }, [activeRun, activeTelemetry]);
 
-  const hasLaps = laps.length > 0;
-  const effectiveSplitMode = hasLaps ? splitMode : 'splits';
-  const displayedSplits = effectiveSplitMode === 'laps' ? laps : splits;
+  const displayedSplits = splits.length > 0 ? splits : laps;
+  const hasStructuredIntensity = useMemo(
+    () => hasStructuredIntensityList(displayedSplits),
+    [displayedSplits]
+  );
 
   const { fastest, slowest } = useMemo(() => {
-    let min = Infinity;
-    let max = 0;
+    let activeMin = Infinity;
+    let activeMax = 0;
+    let allMin = Infinity;
+    let allMax = 0;
     for (let i = 0; i < displayedSplits.length; i++) {
-      const p = displayedSplits[i].paceSec;
-      if (Number.isFinite(p) && p > 0) {
-        if (p < min) min = p;
-        if (p > max) max = p;
+      const s = displayedSplits[i];
+      const p = s.paceSec;
+      if (!Number.isFinite(p) || p <= 0) continue;
+      if (p < allMin) allMin = p;
+      if (p > allMax) allMax = p;
+      const kind = hasStructuredIntensity
+        ? normalizeSplitIntensity(s.intensity)
+        : null;
+      if (kind !== 'rest' && kind !== 'recovery') {
+        if (p < activeMin) activeMin = p;
+        if (p > activeMax) activeMax = p;
       }
     }
-    if (min === Infinity) return { fastest: 0, slowest: 0 };
-    return { fastest: min, slowest: max };
-  }, [displayedSplits]);
+    if (activeMin !== Infinity) {
+      return { fastest: activeMin, slowest: activeMax };
+    }
+    if (allMin !== Infinity) {
+      return { fastest: allMin, slowest: allMax };
+    }
+    return { fastest: 0, slowest: 0 };
+  }, [displayedSplits, hasStructuredIntensity]);
 
   const hasSplitCadence = useMemo(
     () =>
@@ -823,8 +953,10 @@ export function ActivityDetailDrawer({
   }, [hrZones]);
 
   const showProfileChart = useMemo(
-    () => splits.length >= 2 && splits.some((s) => s.hr > 0 || s.elevM > 0),
-    [splits]
+    () =>
+      displayedSplits.length >= 2 &&
+      displayedSplits.some((s) => s.hr > 0 || s.elevM > 0),
+    [displayedSplits]
   );
 
   if (!activeRun) return null;
@@ -912,7 +1044,7 @@ export function ActivityDetailDrawer({
     },
   ];
 
-  const hasAnyHrEvidence = hasAvgHr || splits.some((s) => s.hr > 0);
+  const hasAnyHrEvidence = hasAvgHr || displayedSplits.some((s) => s.hr > 0);
   const canRenderClientMap = typeof window !== 'undefined';
   const drawerState = isOpen ? 'open' : 'closing';
   const paceSpan = slowest - fastest;
@@ -1158,66 +1290,15 @@ export function ActivityDetailDrawer({
             </div>
           </section>
 
-          {/* Garmin Connect Native Splits & Workout Laps */}
+          {/* Garmin Connect Native Laps */}
           <section className="mt-5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h3
-                  className="text-xs font-semibold font-cjk tracking-[0.02em]"
-                  style={{ color: 'var(--ink-secondary)' }}
-                >
-                  分段配速
-                </h3>
-
-                {hasLaps && (
-                  <div
-                    role="group"
-                    aria-label="分段切换"
-                    className="inline-flex items-center rounded-[5px] border p-0.5"
-                    style={{
-                      borderColor: 'var(--line)',
-                      backgroundColor: 'var(--surface-subtle)',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={effectiveSplitMode === 'splits'}
-                      onClick={() => setSplitMode('splits')}
-                      className="rounded-[3.5px] px-2.5 py-1 text-[11px] font-cjk font-semibold leading-none cursor-pointer transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100"
-                      style={{
-                        backgroundColor:
-                          effectiveSplitMode === 'splits'
-                            ? 'var(--iris-bright)'
-                            : 'transparent',
-                        color:
-                          effectiveSplitMode === 'splits'
-                            ? 'var(--on-iris)'
-                            : 'var(--ink-secondary)',
-                      }}
-                    >
-                      每公里分段
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={effectiveSplitMode === 'laps'}
-                      onClick={() => setSplitMode('laps')}
-                      className="rounded-[3.5px] px-2.5 py-1 text-[11px] font-cjk font-semibold leading-none cursor-pointer transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100"
-                      style={{
-                        backgroundColor:
-                          effectiveSplitMode === 'laps'
-                            ? 'var(--iris-bright)'
-                            : 'transparent',
-                        color:
-                          effectiveSplitMode === 'laps'
-                            ? 'var(--on-iris)'
-                            : 'var(--ink-secondary)',
-                      }}
-                    >
-                      训练分段
-                    </button>
-                  </div>
-                )}
-              </div>
+              <h3
+                className="text-xs font-semibold font-cjk tracking-[0.02em]"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                分段配速
+              </h3>
 
               {displayedSplits.length > 0 && fastest > 0 && (
                 <span
@@ -1271,13 +1352,24 @@ export function ActivityDetailDrawer({
                   >
                     <div
                       role="columnheader"
-                      className="w-10 sm:w-[88px] shrink-0 whitespace-nowrap"
+                      className={`${
+                        hasStructuredIntensity
+                          ? 'w-[52px] sm:w-[72px]'
+                          : 'w-7 sm:w-10'
+                      } shrink-0 whitespace-nowrap`}
                     >
                       分段
                     </div>
                     <div
                       role="columnheader"
-                      className="w-10 sm:w-14 shrink-0 whitespace-nowrap"
+                      className="w-[50px] sm:w-[108px] shrink-0 whitespace-nowrap"
+                    >
+                      <span className="sm:hidden">用时/距离</span>
+                      <span className="max-sm:hidden">用时 · 距离</span>
+                    </div>
+                    <div
+                      role="columnheader"
+                      className="w-10 sm:w-12 shrink-0 whitespace-nowrap"
                     >
                       配速
                     </div>
@@ -1288,27 +1380,21 @@ export function ActivityDetailDrawer({
                     />
                     <div
                       role="columnheader"
-                      className="w-10 sm:w-14 shrink-0 text-right whitespace-nowrap"
-                    >
-                      用时
-                    </div>
-                    <div
-                      role="columnheader"
-                      className="w-8 sm:w-16 shrink-0 text-right whitespace-nowrap"
+                      className="w-8 sm:w-14 shrink-0 text-right whitespace-nowrap"
                     >
                       心率
                     </div>
                     {hasSplitCadence && (
                       <div
                         role="columnheader"
-                        className="hidden sm:block sm:w-16 shrink-0 text-right whitespace-nowrap"
+                        className="hidden sm:block sm:w-14 shrink-0 text-right whitespace-nowrap"
                       >
                         步频
                       </div>
                     )}
                     <div
                       role="columnheader"
-                      className="w-9 sm:w-12 shrink-0 text-right whitespace-nowrap"
+                      className="w-8 sm:w-11 shrink-0 text-right whitespace-nowrap"
                     >
                       爬升
                     </div>
@@ -1322,39 +1408,46 @@ export function ActivityDetailDrawer({
                 >
                   {displayedSplits.map((s, i) => {
                     const rowNum = s.lapIndex ?? s.km ?? i + 1;
-                    const hasValidDist =
+                    const intensityKind = hasStructuredIntensity
+                      ? normalizeSplitIntensity(s.intensity)
+                      : null;
+                    const isRestLap =
+                      intensityKind === 'rest' || intensityKind === 'recovery';
+                    const distKm =
                       typeof s.distanceKm === 'number' &&
-                      Number.isFinite(s.distanceKm) &&
-                      s.distanceKm > 0;
-                    const showCustomDist =
-                      hasValidDist &&
-                      (effectiveSplitMode === 'laps' ||
-                        (i === displayedSplits.length - 1 && s.distanceKm! < 0.98) ||
-                        Math.abs(s.distanceKm! - 1) >= 0.03);
+                      Number.isFinite(s.distanceKm)
+                        ? Math.max(0, s.distanceKm)
+                        : 1;
+                    const effectiveDurationSec =
+                      typeof s.durationSec === 'number' &&
+                      Number.isFinite(s.durationSec) &&
+                      s.durationSec > 0
+                        ? s.durationSec
+                        : s.paceSec > 0 && distKm > 0
+                          ? Math.round(s.paceSec * distKm)
+                          : 0;
 
-                    const isFastest = fastest > 0 && s.paceSec === fastest;
+                    const isFastest =
+                      !isRestLap && fastest > 0 && s.paceSec === fastest;
                     const norm =
                       s.paceSec > 0 && paceSpan > 0
                         ? (slowest - s.paceSec) / paceSpan
                         : s.paceSec > 0
                           ? 1
                           : 0;
+                    const clampedNorm = Math.max(0, Math.min(1, norm));
                     const fillRatio =
                       s.paceSec > 0
-                        ? 0.32 + Math.max(0, Math.min(1, norm)) * 0.68
+                        ? isRestLap
+                          ? 0.22 + clampedNorm * 0.48
+                          : 0.32 + clampedNorm * 0.68
                         : 0;
                     const widthPct = Math.round(fillRatio * 1000) / 10;
-
-                    const effectiveDurationSec =
-                      typeof s.durationSec === 'number' &&
-                      Number.isFinite(s.durationSec) &&
-                      s.durationSec > 0
-                        ? s.durationSec
-                        : s.paceSec > 0
-                          ? Math.round(
-                              s.paceSec * (hasValidDist ? s.distanceKm! : 1)
-                            )
-                          : 0;
+                    const barColor = isFastest
+                      ? 'var(--iris-bright)'
+                      : isRestLap
+                        ? 'var(--line)'
+                        : 'rgba(var(--iris-rgb), 0.30)';
 
                     const elevVal = Number.isFinite(s.elevM)
                       ? Math.round(s.elevM)
@@ -1362,39 +1455,82 @@ export function ActivityDetailDrawer({
 
                     return (
                       <div
-                        key={`${effectiveSplitMode}-${rowNum}-${i}`}
+                        key={`lap-${rowNum}-${i}`}
                         role="row"
                         style={{ borderColor: 'var(--line)' }}
                         className="flex items-center gap-1.5 sm:gap-3 px-2.5 sm:px-4 py-2 transition-colors duration-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-hover)]"
                       >
                         <div
                           role="cell"
-                          className="w-10 sm:w-[88px] shrink-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-1.5 leading-tight"
+                          className={`${
+                            hasStructuredIntensity
+                              ? 'w-[52px] sm:w-[72px]'
+                              : 'w-7 sm:w-10'
+                          } shrink-0 flex items-center gap-1 leading-none`}
                         >
                           <span
                             className="font-din text-xs font-semibold"
-                            style={{ color: 'var(--ink)' }}
+                            style={{
+                              color: isRestLap
+                                ? 'var(--ink-muted)'
+                                : 'var(--ink)',
+                            }}
                           >
                             {rowNum}
                           </span>
-                          {showCustomDist && (
+                          {intensityKind && (
                             <span
-                              className="font-din text-[10px] sm:text-[11px] font-medium whitespace-nowrap"
-                              style={{ color: 'var(--ink-muted)' }}
+                              className="rounded-[3px] px-1 py-0.5 text-[10px] font-cjk font-semibold leading-none whitespace-nowrap"
+                              style={{
+                                backgroundColor: isRestLap
+                                  ? 'var(--surface-subtle)'
+                                  : 'rgba(var(--iris-rgb), 0.14)',
+                                color: isRestLap
+                                  ? 'var(--ink-muted)'
+                                  : 'var(--iris)',
+                              }}
                             >
-                              {s.distanceKm!.toFixed(2)} km
+                              {INTENSITY_LABEL_ZH[intensityKind]}
                             </span>
                           )}
                         </div>
 
                         <div
                           role="cell"
-                          className="w-10 sm:w-14 shrink-0 font-din text-xs font-bold whitespace-nowrap"
+                          className="w-[50px] sm:w-[108px] shrink-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2 leading-tight"
+                        >
+                          <span
+                            className="font-din text-xs font-medium whitespace-nowrap"
+                            style={{
+                              color: isRestLap
+                                ? 'var(--ink-muted)'
+                                : 'var(--ink-secondary)',
+                            }}
+                          >
+                            {effectiveDurationSec > 0
+                              ? formatDurationClock(effectiveDurationSec)
+                              : '--'}
+                          </span>
+                          <span
+                            className="font-din text-[10px] sm:text-[11px] font-medium whitespace-nowrap"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            {distKm.toFixed(2)} km
+                          </span>
+                        </div>
+
+                        <div
+                          role="cell"
+                          className="w-10 sm:w-12 shrink-0 font-din text-xs font-bold whitespace-nowrap"
                           style={{
-                            color: isFastest ? 'var(--iris)' : 'var(--ink)',
+                            color: isFastest
+                              ? 'var(--iris)'
+                              : isRestLap
+                                ? 'var(--ink-muted)'
+                                : 'var(--ink)',
                           }}
                         >
-                          {formatPace(s.paceSec)}
+                          {s.paceSec > 0 ? formatPace(s.paceSec) : '--'}
                         </div>
 
                         <div
@@ -1409,9 +1545,7 @@ export function ActivityDetailDrawer({
                               className="h-full rounded-full"
                               style={{
                                 width: `${widthPct}%`,
-                                backgroundColor: isFastest
-                                  ? 'var(--iris-bright)'
-                                  : 'rgba(var(--iris-rgb), 0.38)',
+                                backgroundColor: barColor,
                               }}
                             />
                           </div>
@@ -1419,17 +1553,7 @@ export function ActivityDetailDrawer({
 
                         <div
                           role="cell"
-                          className="w-10 sm:w-14 shrink-0 text-right font-din text-xs whitespace-nowrap"
-                          style={{ color: 'var(--ink-secondary)' }}
-                        >
-                          {effectiveDurationSec > 0
-                            ? formatDurationClock(effectiveDurationSec)
-                            : '--'}
-                        </div>
-
-                        <div
-                          role="cell"
-                          className="w-8 sm:w-16 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                          className="w-8 sm:w-14 shrink-0 text-right font-din text-xs whitespace-nowrap"
                           style={{
                             color: s.hr > 0 ? 'var(--ink)' : 'var(--ink-muted)',
                           }}
@@ -1454,7 +1578,7 @@ export function ActivityDetailDrawer({
                         {hasSplitCadence && (
                           <div
                             role="cell"
-                            className="hidden sm:block sm:w-16 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                            className="hidden sm:block sm:w-14 shrink-0 text-right font-din text-xs whitespace-nowrap"
                             style={{
                               color:
                                 s.cadence && s.cadence > 0
@@ -1482,7 +1606,7 @@ export function ActivityDetailDrawer({
 
                         <div
                           role="cell"
-                          className="w-9 sm:w-12 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                          className="w-8 sm:w-11 shrink-0 text-right font-din text-xs whitespace-nowrap"
                           style={{
                             color:
                               elevVal > 0
@@ -1611,7 +1735,7 @@ export function ActivityDetailDrawer({
                   </span>
                 </div>
               </div>
-              <HrElevationChart splits={splits} />
+              <HrElevationChart splits={displayedSplits} />
             </section>
           )}
 

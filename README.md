@@ -30,12 +30,12 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 ### 单场跑步遥测详情抽屉（`ActivityDetailDrawer`）
 
-点击首屏 `RunTicketPlate` 当前活动摘要栏或底部 `CircuitLogSection` 任意跑步记录行，即可打开异步拆包的遥测详情抽屉（[`src/components/ActivityDetailDrawer.tsx`](src/components/ActivityDetailDrawer.tsx)，桌面与平板端为右侧滑出抽屉，手机端自适应为底部抽屉面板；指针移入、触控按下或焦点进入时静默预取代码分包与单场遥测数据）：
+点击首屏 `RunTicketPlate` 当前活动摘要栏或底部 `CircuitLogSection` 任意跑步记录行，即可打开异步拆包的底部遥测详情面板（[`src/components/ActivityDetailDrawer.tsx`](src/components/ActivityDetailDrawer.tsx)，指针移入、触控按下或焦点进入时静默预取代码分包与单场遥测数据）：
 
 - **可交互街道级 GPS 轨迹图**：按需复用 [`RealStreetMap`](src/components/RealStreetMap.tsx) 街道图层，支持自由缩放、拖拽浏览与起终点标记查看。
-- **逐公里分段配速（Splits）**：直观呈现每公里配速条形比例（自动高亮全场最快分段），同列标注逐公里平均心率（`bpm`）与海拔爬升（`+m`）。
+- **Garmin 原生分段配速（Native Laps）**：直接呈现 Garmin Connect 原始计圈与训练分段——日常慢跑展示自动公里分段，结构化间歇课表完整还原热身、间歇、休息、恢复与放松阶段标签、精确用时与距离、配速比例条（在有效跑步段中定位最快与最慢配速），同列展示平均心率（`bpm`）、步频（`spm`）与累计爬升（`+m`）。
 - **Garmin 五区间心率分布**：基于储备心率法（HRR）展示 Z1 恢复、Z2 有氧、Z3 节奏、Z4 阈值与 Z5 无氧五个区间的累计时长与占比色带。
-- **零依赖交互式 SVG 心率与爬升剖面图**：纯原生 SVG 绘制平滑三次样条心率曲线与海拔面积剖面，支持桌面悬停与移动端触控滑动逐公里检视读数。
+- **零依赖交互式 SVG 心率与爬升剖面图**：纯原生 SVG 按累积距离等比绘制平滑单调三次样条心率曲线与海拔面积剖面，支持桌面悬停与移动端触控滑动逐段检视配速、心率与爬升读数。
 
 ### 自适应色彩体系与自托管字体排印
 
@@ -51,7 +51,7 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 1. `public/data/activities.slim.json` —— 轻量活动元数据索引（剥离全部 GPS 轨迹点，480+ 场跑步约 `145 KB`），在 `index.html` 中预加载以支撑首屏统计与列表瞬时就绪。
 2. `public/data/thumbs.json` —— 历史列表缩略轨迹，经墨卡托经度修正的 **Douglas-Peucker** 保形抽稀算法压缩至每条 `≤ 48` 点（4 位小数精度），在浏览器空闲阶段（`requestIdleCallback`）后台预取。
-3. `public/data/routes/<id>.json` —— 单场跑步按需遥测详情包（包含完整 GPS 轨迹 `route`、逐公里配速/心率/爬升分段 `splits` 与五区间心率时长 `hrZones`），仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停、聚焦或点选的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
+3. `public/data/routes/<id>.json` —— 单场跑步按需遥测详情包（包含完整 GPS 轨迹 `route`、Garmin 原生分段遥测 `splits` 与五区间心率时长 `hrZones`），仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停、聚焦或点选的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
 
 ### 480+ 场跑步历史档案（`CircuitLogSection`）
 
@@ -63,7 +63,7 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 ### Garmin Connect 中国区 / 国际区 Personal API 同步
 
-[`scripts/sync-garmin-api.mjs`](scripts/sync-garmin-api.mjs) 直接对接 Garmin Connect Personal API，自动拉取全部跑步活动，下载原始 `.fit`（ZIP）并在内存中解压解析 GPS 轨迹、逐公里配速分段与海拔爬升，同时读取账号心率区间配置（`/biometric-service/heartRateZones/v2`，支持储备心率法 `HR_RESERVE` 区间下界计算或 `GARMIN_MAX_HR` 手动覆盖），按活动 ID 增量合并并原子写入 [`data/activities.json`](data/activities.json)。
+[`scripts/sync-garmin-api.mjs`](scripts/sync-garmin-api.mjs) 直接对接 Garmin Connect Personal API，自动拉取全部跑步活动，下载原始 `.fit`（ZIP）并在内存中解压解析 GPS 轨迹、Garmin 原生计圈与结构化间歇分段（含 `/activity-service/activity/:id/splits` 接口回退，保留精确用时、距离、步频、爬升与训练阶段强度）及海拔爬升，同时读取账号心率区间配置（`/biometric-service/heartRateZones/v2`，支持储备心率法 `HR_RESERVE` 区间下界计算或 `GARMIN_MAX_HR` 手动覆盖），按活动 ID 增量合并并原子写入 [`data/activities.json`](data/activities.json)。
 
 1. 在 Garmin Connect 网页端生成 Personal API Key（中国区：`connect.garmin.cn`；国际区：`connect.garmin.com`）。
 2. 通过环境变量 `GARMIN_PERSONAL_API_KEY` 或默认密钥文件 `~/.config/garmin/connect-personal-api-key`（建议 `chmod 600`）配置凭证；设置 `GARMIN_REGION="cn"` 即连接中国区端点 `https://personal.connectapi.garmin.cn`（留空默认连接国际区 `https://personal.connectapi.garmin.com`）。
@@ -74,6 +74,7 @@ export GARMIN_REGION="cn"
 
 npm run sync:garmin                          # 增量同步新增跑步活动
 npm run sync:garmin -- --since 2026-01-01    # 仅同步指定日期之后的跑步活动
+npm run sync:garmin -- --backfill-splits     # 并发回填已有活动的 Garmin 原生分段
 npm run sync:garmin -- --force               # 强制重新下载并覆盖全部历史活动
 ```
 
