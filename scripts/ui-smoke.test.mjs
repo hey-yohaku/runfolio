@@ -70,7 +70,8 @@ test('CircuitLogSection 渲染记录、示例数据标识与排序按钮', async
   assert.match(html, /晨跑间歇/);
   assert.match(html, /示例数据/);
   assert.match(html, /1<\/span> 条记录/);
-  assert.match(html, /aria-label="排序方式：按日期降序"/);
+  assert.match(html, /aria-label="按年份筛选活动"/);
+  assert.doesNotMatch(html, /aria-label="排序方式：/);
   assert.match(html, /aria-label="按距离排序，点击排序"/);
 });
 
