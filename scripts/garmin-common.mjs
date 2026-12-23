@@ -623,6 +623,189 @@ export function buildNativeFitSplits(fitData) {
   return { splits: [], laps: [] }
 }
 
+/**
+ * 从原生 FIT records 提取高真实感紧凑遥测时间序列（≤maxPoints 点）：
+ * - 使用 ~12s（或 ≥25m）滑动窗口计算平滑真实配速，消除单秒 GPS 跳点同时保留 3:00 间歇 / 1:00 恢复陡峭台阶；
+ * - 合理跑步/慢跑配速钳制在 135..960 sec/km（2'15"..16'00"/km），速度 < 0.5 m/s 记为 0（原地休息）；
+ * - 按距离均匀分桶抽稀到 ≤120 点，桶内对有效速度求调和平均配速、对有效心率/步频求均值。
+ */
+export function buildTelemetrySeries(fitData, maxPoints = 120) {
+  const empty = { d: [], t: [], p: [], h: [], c: [] }
+  if (!fitData || typeof fitData !== 'object') return empty
+  const rawRecords =
+    Array.isArray(fitData.records) && fitData.records.length > 0
+      ? fitData.records
+      : (Array.isArray(fitData.laps)
+          ? fitData.laps
+          : Array.isArray(fitData.session?.laps)
+            ? fitData.session.laps
+            : []
+        ).flatMap((l) => (Array.isArray(l?.records) ? l.records : []))
+  if (rawRecords.length < 2) return empty
+
+  const samples = []
+  let firstTsMs = null
+  let usedRelativeTs = false
+  let gpsCumDistM = 0
+  let prevGps = null
+
+  for (const rec of rawRecords) {
+    if (!rec || typeof rec !== 'object') continue
+    let tSec = Number(rec.timer_time)
+    if (!Number.isFinite(tSec)) tSec = Number(rec.elapsed_time)
+    if (!Number.isFinite(tSec)) {
+      const ms = rec.timestamp != null ? new Date(rec.timestamp).getTime() : NaN
+      if (!Number.isFinite(ms)) continue
+      if (firstTsMs === null) firstTsMs = ms
+      tSec = (ms - firstTsMs) / 1000
+      usedRelativeTs = true
+    }
+
+    let dM = Number(rec.distance)
+    if (!(rec.distance !== undefined && rec.distance !== null && Number.isFinite(dM) && dM >= 0)) {
+      const lat = Number(rec.position_lat)
+      const lng = Number(rec.position_long)
+      if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+        const pt = [lat, lng]
+        if (prevGps) gpsCumDistM += haversine(prevGps, pt)
+        prevGps = pt
+        dM = gpsCumDistM
+      } else {
+        continue
+      }
+    }
+
+    const prev = samples[samples.length - 1]
+    const d = prev ? Math.max(prev.d, dM) : Math.max(0, dM)
+    const t = prev ? Math.max(prev.t, tSec) : Math.max(0, tSec)
+    const rawSpeed = rec.enhanced_speed ?? rec.speed
+    const speed =
+      rawSpeed !== undefined &&
+      rawSpeed !== null &&
+      Number.isFinite(Number(rawSpeed)) &&
+      Number(rawSpeed) >= 0
+        ? Number(rawSpeed)
+        : null
+    const hr = Math.max(0, Math.round(Number(rec.heart_rate) || 0))
+    const cad = extractFitCadenceSpm(rec.cadence ?? rec.running_cadence, rec.fractional_cadence)
+    samples.push({ d, t, speed, hr, cad, pace: 0, effSpeed: 0 })
+  }
+
+  if (samples.length < 2) return empty
+  const startD = samples[0].d
+  const endD = samples[samples.length - 1].d
+  const spanD = endD - startD
+  if (endD < 50 || spanD <= 0) return empty
+
+  if (usedRelativeTs && samples[0].d > 0 && samples[0].d < 100 && samples[0].t === 0) {
+    const dt1 = samples[1].t - samples[0].t
+    const dd1 = samples[1].d - samples[0].d
+    const totalT = samples[samples.length - 1].t - samples[0].t
+    const v0 = dd1 > 0 && dt1 > 0 ? dd1 / dt1 : totalT > 0 ? spanD / totalT : 0
+    if (v0 > 0) {
+      const offsetT = samples[0].d / v0
+      for (const s of samples) s.t += offsetT
+    }
+  }
+
+  const n = samples.length
+  for (let i = 0; i < n; i++) {
+    let lo = i
+    let hi = i
+    while (lo > 0 && samples[i].t - samples[lo - 1].t <= 6) lo--
+    while (hi < n - 1 && samples[hi + 1].t - samples[i].t <= 6) hi++
+    while (samples[hi].d - samples[lo].d < 25 && samples[hi].t - samples[lo].t < 12) {
+      const canLo = lo > 0 && samples[i].t - samples[lo - 1].t <= 12
+      const canHi = hi < n - 1 && samples[hi + 1].t - samples[i].t <= 12
+      if (!canLo && !canHi) break
+      if (canLo) lo--
+      if (canHi) hi++
+    }
+
+    let v = NaN
+    const winDt = samples[hi].t - samples[lo].t
+    if (lo < hi && winDt > 0) {
+      v = (samples[hi].d - samples[lo].d) / winDt
+    } else if (samples[i].speed !== null) {
+      v = samples[i].speed
+    } else if (i > 0 && samples[i].t > samples[i - 1].t) {
+      v = (samples[i].d - samples[i - 1].d) / (samples[i].t - samples[i - 1].t)
+    } else if (i + 1 < n && samples[i + 1].t > samples[i].t) {
+      v = (samples[i + 1].d - samples[i].d) / (samples[i + 1].t - samples[i].t)
+    }
+
+    if (!Number.isFinite(v) || v < 0.5) {
+      samples[i].pace = 0
+      samples[i].effSpeed = 0
+    } else {
+      const clampedPace = Math.min(960, Math.max(135, 1000 / v))
+      samples[i].pace = Math.round(clampedPace)
+      samples[i].effSpeed = 1000 / clampedPace
+    }
+  }
+
+  const cap = Math.max(2, Math.floor(Number(maxPoints) || 120))
+  const maxByResolution = Math.max(2, Math.round(spanD / 10) + 1)
+  const bucketCount = Math.min(cap, samples.length, maxByResolution)
+  const buckets = Array.from({ length: bucketCount }, () => [])
+  for (let i = 0; i < n; i++) {
+    const s = samples[i]
+    const ratio = (s.d - startD) / spanD
+    const idx = Math.min(bucketCount - 1, Math.max(0, Math.floor(ratio * bucketCount)))
+    buckets[idx].push(s)
+  }
+
+  const nonEmpty = buckets.filter((b) => b.length > 0)
+  if (nonEmpty.length < 2) return empty
+
+  const round2 = (x) => Math.round(x * 100) / 100
+  const outD = []
+  const outT = []
+  const outP = []
+  const outH = []
+  const outC = []
+
+  for (let k = 0; k < nonEmpty.length; k++) {
+    const grp = nonEmpty[k]
+    const isFirst = k === 0
+    const isLast = k === nonEmpty.length - 1
+    const repD = isFirst
+      ? grp[0].d
+      : isLast
+        ? grp[grp.length - 1].d
+        : grp.reduce((sum, x) => sum + x.d, 0) / grp.length
+    const repT = isFirst
+      ? grp[0].t
+      : isLast
+        ? grp[grp.length - 1].t
+        : grp.reduce((sum, x) => sum + x.t, 0) / grp.length
+
+    const meanSpeed = grp.reduce((sum, x) => sum + x.effSpeed, 0) / grp.length
+    const pVal =
+      meanSpeed >= 0.5 ? Math.min(960, Math.max(135, Math.round(1000 / meanSpeed))) : 0
+
+    const validHr = grp.filter((x) => x.hr > 0)
+    const hVal =
+      validHr.length > 0
+        ? Math.round(validHr.reduce((sum, x) => sum + x.hr, 0) / validHr.length)
+        : 0
+
+    const validCad = grp.filter((x) => x.cad > 0)
+    const cVal =
+      validCad.length > 0
+        ? Math.round(validCad.reduce((sum, x) => sum + x.cad, 0) / validCad.length)
+        : 0
+
+    outD.push(round2(repD / 1000))
+    outT.push(Math.max(0, Math.round(repT)))
+    outP.push(pVal)
+    outH.push(hVal)
+    outC.push(cVal)
+  }
+
+  return { d: outD, t: outT, p: outP, h: outH, c: outC }
+}
+
 const pad2 = (n) => String(n).padStart(2, '0')
 
 function formatDateParts(d) {
@@ -868,6 +1051,7 @@ export function finalize(a) {
     route,
     splits,
     hrZones: a.hrZones || [0, 0, 0, 0, 0],
+    ...(a.series && Array.isArray(a.series.d) && a.series.d.length >= 2 ? { series: a.series } : {}),
     ...(a.note ? { note: a.note } : {}),
   }
 }
@@ -896,12 +1080,14 @@ export function parseFitData(buffer) {
     parser.parse(buffer, (err, data) => {
       if (err) return reject(err)
       const sessions = data.sessions || []
-      resolve({
+      const fitData = {
         session: sessions[0] || {},
         activity: data.activity || {},
         laps: data.laps || sessions[0]?.laps || [],
         records: data.records || [],
-      })
+      }
+      fitData.series = buildTelemetrySeries(fitData)
+      resolve(fitData)
     })
   })
 }
@@ -929,6 +1115,7 @@ export async function parseFitBuffer(buffer, fileName) {
   const native = buildNativeFitSplits(fitData)
   const splits =
     native.splits.length > 0 ? native.splits : buildSplits(route, timestamps, hrs, elevs, distanceKm)
+  const series = fitData.series?.d?.length >= 2 ? fitData.series : buildTelemetrySeries(fitData)
   return {
     id: `fit-${path.basename(fileName)}`,
     date,
@@ -946,6 +1133,7 @@ export async function parseFitBuffer(buffer, fileName) {
     calories: s.total_calories || 0,
     route,
     splits,
+    ...(series.d.length >= 2 ? { series } : {}),
     note: '',
   }
 }

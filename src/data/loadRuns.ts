@@ -3,6 +3,7 @@ import type {
   RunActivity,
   RunSplit,
   RunTelemetryDetail,
+  RunTelemetrySeries,
   RunsDataset,
   SplitIntensity,
 } from '../types/run';
@@ -137,6 +138,7 @@ async function fetchRunsDataset(): Promise<RunsDataset> {
         splits: r.splits ?? [],
         ...(r.laps && r.laps.length > 0 ? { laps: r.laps } : {}),
         hrZones: r.hrZones ?? [],
+        ...(r.series && r.series.d.length >= 2 ? { series: r.series } : {}),
       });
     }
     return mockDataset;
@@ -228,6 +230,36 @@ function parseSplitList(rawList: unknown): RunSplit[] {
   return out;
 }
 
+function parseTelemetrySeries(raw: unknown): RunTelemetrySeries | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const s = raw as {
+    d?: unknown;
+    t?: unknown;
+    p?: unknown;
+    h?: unknown;
+    c?: unknown;
+  };
+  if (!Array.isArray(s.d) || !Array.isArray(s.p) || !Array.isArray(s.h) || !Array.isArray(s.c)) {
+    return undefined;
+  }
+  const len = s.d.length;
+  if (len < 2 || s.p.length !== len || s.h.length !== len || s.c.length !== len) {
+    return undefined;
+  }
+  let t: number[] | undefined;
+  if (s.t !== undefined && s.t !== null) {
+    if (!Array.isArray(s.t) || s.t.length !== len) return undefined;
+    t = s.t.map((n) => Math.max(0, Math.round(Number(n) || 0)));
+  }
+  return {
+    d: s.d.map((n) => Math.max(0, Math.round((Number(n) || 0) * 100) / 100)),
+    ...(t ? { t } : {}),
+    p: s.p.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+    h: s.h.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+    c: s.c.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+  };
+}
+
 function parseTelemetryPayload(raw: unknown): RunTelemetryDetail {
   if (Array.isArray(raw)) {
     return {
@@ -242,6 +274,7 @@ function parseTelemetryPayload(raw: unknown): RunTelemetryDetail {
     splits?: unknown;
     laps?: unknown;
     hrZones?: unknown;
+    series?: unknown;
   };
   const route = Array.isArray(obj.route) ? (obj.route as LatLngPoint[]) : EMPTY_GPS_POINTS;
   const parsedSplits = parseSplitList(obj.splits);
@@ -249,7 +282,8 @@ function parseTelemetryPayload(raw: unknown): RunTelemetryDetail {
   const hrZones = Array.isArray(obj.hrZones)
     ? obj.hrZones.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)))
     : [];
-  return { route, splits, hrZones };
+  const series = parseTelemetrySeries(obj.series);
+  return { route, splits, hrZones, ...(series ? { series } : {}) };
 }
 
 /** Returns synchronously cached per-run telemetry if already loaded. */
@@ -264,7 +298,7 @@ export function loadRunTelemetry(id: string): Promise<RunTelemetryDetail> {
   if (hit) return Promise.resolve(hit);
   const cached = telemetryPromises.get(id);
   if (cached) return cached;
-  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json?v=4`)
+  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json?v=5`)
     .then((res) => (res.ok ? res.json() : EMPTY_TELEMETRY))
     .then((raw) => {
       const parsed = parseTelemetryPayload(raw);

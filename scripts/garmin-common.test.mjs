@@ -8,6 +8,7 @@ import {
   inferType,
   buildSplits,
   buildNativeFitSplits,
+  buildTelemetrySeries,
   normalizeActivitySplitsToDistance,
   normalizeSplitElevation,
   computeElevationGain,
@@ -534,4 +535,115 @@ test('normalizeActivitySplitsToDistance 消除 GPS 溢出第 13K 并恢复 0.86k
     normalized.reduce((sum, s) => sum + s.elevM, 0),
     26,
   )
+})
+
+test('buildTelemetrySeries 平滑单秒抖动、保留 3:00 间歇 / 1:00 恢复陡峭台阶并按距离分桶聚合心率与步频', () => {
+  const records = []
+  let d = 0
+  let t = 0
+  // 1) 180s 间歇快跑：4.0 m/s (250 sec/km)，附带 ±0.8m GPS 单秒抖动，HR 170..174，cadence 95.5*2=191
+  for (let i = 0; i < 180; i++) {
+    t += 1
+    const jitter = i % 2 === 0 ? 0.8 : -0.8
+    d += 4.0 + jitter
+    records.push({
+      distance: Math.max(0, d),
+      timer_time: t,
+      heart_rate: i % 5 === 0 ? 0 : 172,
+      running_cadence: 95,
+      fractional_cadence: 0.5,
+    })
+  }
+  // 2) 60s 慢跑恢复：2.5 m/s (400 sec/km)，HR 150，cadence 83*2=166
+  for (let i = 0; i < 60; i++) {
+    t += 1
+    d += 2.5
+    records.push({
+      distance: d,
+      timer_time: t,
+      heart_rate: 150,
+      running_cadence: 83,
+      fractional_cadence: 0,
+    })
+  }
+  // 3) 180s 第二组快跑：4.0 m/s (250 sec/km)，HR 175，cadence 96*2=192
+  for (let i = 0; i < 180; i++) {
+    t += 1
+    d += 4.0
+    records.push({
+      distance: d,
+      timer_time: t,
+      heart_rate: 175,
+      running_cadence: 96,
+    })
+  }
+  // 4) 60s 原地缓步休息 (<0.5 m/s -> pace = 0)：0.35 m/s (21m)，HR 142，无步频
+  for (let i = 0; i < 60; i++) {
+    t += 1
+    d += 0.35
+    records.push({
+      distance: d,
+      timer_time: t,
+      heart_rate: 142,
+      running_cadence: 0,
+    })
+  }
+
+  const series = buildTelemetrySeries({ records }, 80)
+  assert.ok(series.d.length >= 40 && series.d.length <= 80)
+  assert.equal(series.t.length, series.d.length)
+  assert.equal(series.p.length, series.d.length)
+  assert.equal(series.h.length, series.d.length)
+  assert.equal(series.c.length, series.d.length)
+
+  // 第一组快跑中段 (~0.35km)：单秒抖动被消除，配速稳定在 ~250s/km，零值心率不拉低均值
+  const active1Idx = series.d.findIndex((x) => x >= 0.35)
+  assert.ok(series.p[active1Idx] >= 246 && series.p[active1Idx] <= 254)
+  assert.equal(series.h[active1Idx], 172)
+  assert.equal(series.c[active1Idx], 191)
+
+  // 第一组慢跑恢复中段 (~0.79km)：陡峭台阶清晰保留在 ~400s/km
+  const recovIdx = series.d.findIndex((x) => x >= 0.78 && x <= 0.83)
+  assert.ok(recovIdx > active1Idx)
+  assert.ok(series.p[recovIdx] >= 390 && series.p[recovIdx] <= 410)
+  assert.equal(series.h[recovIdx], 150)
+  assert.equal(series.c[recovIdx], 166)
+
+  // 末尾 <0.5 m/s 原地休息桶：p === 0，c === 0，h === 142
+  const lastIdx = series.d.length - 1
+  assert.equal(series.p[lastIdx], 0)
+  assert.equal(series.h[lastIdx], 142)
+  assert.equal(series.c[lastIdx], 0)
+
+  // finalize 保留 series；buildSlimActivities 剥离 series（首屏 0 KB 增量），buildRouteFiles 输出 series
+  const finalized = finalize({
+    id: 'garmin-series-1',
+    date: '2026-12-23T07:00:00',
+    name: '间歇训练',
+    distanceKm: series.d[lastIdx],
+    durationSec: series.t[lastIdx],
+    route: [
+      [38.4, 112.7],
+      [38.41, 112.71],
+    ],
+    splits: [{ km: 1, paceSec: 250, hr: 172, elevM: 0 }],
+    series,
+  })
+  assert.deepEqual(finalized.series, series)
+
+  const slim = buildSlimActivities([finalized])
+  assert.equal(slim[0].series, undefined)
+
+  const { details } = buildRouteFiles([
+    finalized,
+    {
+      id: 'garmin-bad-series',
+      date: '2026-12-23T08:00:00',
+      distanceKm: 5,
+      splits: [{ km: 1, paceSec: 300, hr: 140, elevM: 0 }],
+      series: { d: [0, 1, 2], p: [300, 300], h: [140, 140, 140], c: [180, 180, 180] },
+    },
+  ])
+  assert.deepEqual(details.get('garmin-series-1').series, series)
+  assert.equal(details.get('garmin-bad-series').series, undefined)
 })

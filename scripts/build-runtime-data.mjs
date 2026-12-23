@@ -206,6 +206,34 @@ function normalizeHrZones(zones) {
   return zones.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)))
 }
 
+function normalizeTelemetrySeries(series) {
+  if (!series || typeof series !== 'object') return undefined
+  if (
+    !Array.isArray(series.d) ||
+    !Array.isArray(series.p) ||
+    !Array.isArray(series.h) ||
+    !Array.isArray(series.c)
+  ) {
+    return undefined
+  }
+  const len = series.d.length
+  if (len < 2 || series.p.length !== len || series.h.length !== len || series.c.length !== len) {
+    return undefined
+  }
+  let t
+  if (series.t !== undefined && series.t !== null) {
+    if (!Array.isArray(series.t) || series.t.length !== len) return undefined
+    t = series.t.map((n) => Math.max(0, Math.round(Number(n) || 0)))
+  }
+  return {
+    d: series.d.map((n) => Math.max(0, Math.round((Number(n) || 0) * 100) / 100)),
+    ...(t ? { t } : {}),
+    p: series.p.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+    h: series.h.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+    c: series.c.map((n) => Math.max(0, Math.round(Number(n) || 0))),
+  }
+}
+
 export function buildRouteFiles(input) {
   const routes = new Map()
   const details = new Map()
@@ -218,15 +246,17 @@ export function buildRouteFiles(input) {
       Array.isArray(a.splits) && a.splits.length > 0 ? a.splits : a.laps,
     )
     const hrZones = normalizeHrZones(a.hrZones)
+    const series = normalizeTelemetrySeries(a.series)
     if (route.length >= 2) {
       routes.set(a.id, route)
       thumbs[a.id] = downsampleRoute(a.route)
     }
-    if (route.length >= 2 || splits.length > 0 || hrZones.length > 0) {
+    if (route.length >= 2 || splits.length > 0 || hrZones.length > 0 || series) {
       details.set(a.id, {
         route: route.length >= 2 ? route : [],
         splits,
         hrZones,
+        ...(series ? { series } : {}),
       })
     }
   }

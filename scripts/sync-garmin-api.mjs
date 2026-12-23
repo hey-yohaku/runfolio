@@ -31,6 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   buildNativeFitSplits,
   buildSplits,
+  buildTelemetrySeries,
   extractCityFromLocation,
   finalize,
   formatLocalIso,
@@ -457,6 +458,11 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
   }
   const splits =
     native.splits.length > 0 ? native.splits : buildSplits(route, timestamps, hrs, elevs, distanceKm)
+  const series = fitData
+    ? fitData.series?.d?.length >= 2
+      ? fitData.series
+      : buildTelemetrySeries(fitData)
+    : null
 
   const raw = {
     id: `garmin-${activityId}`,
@@ -476,6 +482,7 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
     route,
     splits,
     hrZones,
+    ...(series && series.d.length >= 2 ? { series } : {}),
   }
   return finalize(raw)
 }
@@ -501,6 +508,7 @@ async function backfillExistingSplits(token, concurrency = 6) {
       const activityId = String(act.id).replace(/^garmin-/, '')
       try {
         let native = { splits: [], laps: [] }
+        let series = null
         try {
           const zipBuf = await apiRequest(token, `/download-service/files/activity/${activityId}`, {
             accept: 'application/zip, application/x-zip-compressed, application/octet-stream',
@@ -511,10 +519,15 @@ async function backfillExistingSplits(token, concurrency = 6) {
             if (fitBuf) {
               const fitData = await parseFitData(fitBuf)
               native = buildNativeFitSplits(fitData)
+              series =
+                fitData.series?.d?.length >= 2 ? fitData.series : buildTelemetrySeries(fitData)
             }
           }
         } catch {
           /* fallback to /splits */
+        }
+        if (series && series.d.length >= 2) {
+          act.series = series
         }
         if (native.splits.length === 0) {
           native = await fetchNativeGarminSplitsFallback(activityId, token)
