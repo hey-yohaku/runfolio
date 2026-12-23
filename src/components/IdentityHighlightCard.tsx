@@ -189,11 +189,6 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
 
   const handleAction = useCallback(
     async (item: IdentityItem) => {
-      // On touchscreens (no hover), first tap previews the purple highlight + bracket; second tap triggers copy
-      if (lastPointerTypeRef.current === 'touch' && activeKey !== item.key) {
-        handleSelect(item.key);
-        return;
-      }
       handleSelect(item.key);
       if (item.copyText) {
         const ok = await copyToClipboard(item.copyText);
@@ -203,10 +198,10 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
         copyTimerRef.current = window.setTimeout(() => {
           if (mountedRef.current) setCopiedKey(null);
           copyTimerRef.current = null;
-        }, 1500);
+        }, 1800);
       }
     },
-    [activeKey, handleSelect]
+    [handleSelect]
   );
 
   const isHighlighted = (segment: 'name' | 'at' | 'domain'): boolean => {
@@ -220,15 +215,15 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
 
   const segmentColor = (segment: 'name' | 'at' | 'domain'): string => {
     if (!activeKey) return 'var(--ink)';
-    return isHighlighted(segment) ? 'var(--iris)' : 'var(--line-strong)';
+    return isHighlighted(segment) ? 'var(--iris)' : 'var(--ink-dimmed)';
   };
 
   const activeItem = ITEMS.find((i) => i.key === activeKey);
-  const captionText =
-    activeKey && copiedKey === activeKey ? 'Copied!' : activeItem?.label ?? '';
+  const isCopied = Boolean(activeKey && copiedKey === activeKey);
+  const captionText = isCopied ? 'Copied!' : activeItem?.label ?? '';
 
   const renderIcon = (key: IdentityKey) => {
-    const cls = 'w-3.5 h-3.5';
+    const cls = 'w-4 h-4 min-[1100px]:w-3.5 min-[1100px]:h-3.5';
     switch (key) {
       case 'name':
         return <User className={cls} strokeWidth={1.85} />;
@@ -244,14 +239,14 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
   return (
     <div
       ref={cardRef}
-      className="w-full h-full px-3 max-[639px]:py-4 sm:max-[1099px]:py-3.5 min-[1100px]:pt-3 min-[1100px]:pb-2 flex flex-col items-center justify-between"
+      className="w-full h-full px-3 max-sm:py-3.5 sm:max-[1100px]:py-2.5 min-[1100px]:pt-3 min-[1100px]:pb-2 flex flex-col items-center justify-between"
       onMouseLeave={clearActive}
     >
       {/* Unified Identity String + GPU-Composited Dashed Architectural Bracket & Caption */}
       <div className="flex flex-col items-center justify-center w-full">
         <div
           ref={textWrapRef}
-          className="relative inline-flex items-baseline font-din font-bold text-[17px] max-[1099px]:text-[20px] leading-none tracking-[-0.025em] select-text whitespace-nowrap"
+          className="relative inline-flex items-baseline font-din font-bold text-[17px] max-[1100px]:text-[20px] leading-none tracking-[-0.025em] select-text whitespace-nowrap"
         >
           <span
             ref={nameRef}
@@ -283,7 +278,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
           >
             {/* Left vertical corner tick */}
             <span
-              className="absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
+              className="identity-bracket-motion absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
               style={{
                 backgroundColor: 'var(--line-strong)',
                 transform: `translate3d(${bracket.left}px, 0, 0)`,
@@ -291,7 +286,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
             />
             {/* Right vertical corner tick */}
             <span
-              className="absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
+              className="identity-bracket-motion absolute top-0 left-0 w-[1px] h-[5px] transition-transform duration-200 ease-[var(--ease-out)]"
               style={{
                 backgroundColor: 'var(--line-strong)',
                 transform: `translate3d(${Math.max(bracket.left, bracket.right - 1)}px, 0, 0)`,
@@ -299,7 +294,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
             />
             {/* Full-width crisp dashed rule masked via GPU clip-path (zero layout reflow, zero dash stretch) */}
             <span
-              className="absolute top-[4.5px] inset-x-0 h-0 border-b border-dashed transition-[clip-path] duration-200 ease-[var(--ease-out)]"
+              className="identity-bracket-motion absolute top-[4.5px] inset-x-0 h-0 border-b border-dashed transition-[clip-path] duration-200 ease-[var(--ease-out)]"
               style={{
                 borderColor: 'var(--line-strong)',
                 clipPath: `inset(0 ${bracket.rightInset}px 0 ${bracket.left}px)`,
@@ -307,9 +302,11 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
             />
             {/* Caption smoothly centered beneath active slice */}
             <span
-              className="absolute top-[7px] left-0 font-din text-[11px] font-medium leading-none whitespace-nowrap transition-[transform,color] duration-200 ease-[var(--ease-out)]"
+              className={`identity-bracket-motion absolute top-[7px] left-0 font-din text-[11px] leading-none whitespace-nowrap transition-[transform,color] duration-200 ease-[var(--ease-out)] ${
+                isCopied ? 'font-semibold' : 'font-medium'
+              }`}
               style={{
-                color: copiedKey === activeKey ? 'var(--iris)' : 'var(--ink-secondary)',
+                color: isCopied ? 'var(--iris)' : 'var(--ink-secondary)',
                 transform: `translate3d(${bracket.centerX}px, 0, 0) translateX(-50%)`,
               }}
             >
@@ -353,10 +350,10 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
               if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
             },
             className:
-              'w-7 h-7 max-[1099px]:w-10 max-[1099px]:h-10 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]',
+              'w-7 h-7 max-[1100px]:w-11 max-[1100px]:h-11 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[scale,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 plate-hover-subtle',
             style: {
               color: isCurrent ? 'var(--ink)' : 'var(--ink-muted)',
-              opacity: isDimmed ? 0.45 : 1,
+              opacity: isDimmed ? 0.55 : 1,
             },
           };
           if (item.href) {
@@ -367,12 +364,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
                 target="_blank"
                 rel="noopener noreferrer"
                 {...sharedProps}
-                onClick={(e) => {
-                  if (lastPointerTypeRef.current === 'touch' && activeKey !== item.key) {
-                    e.preventDefault();
-                    handleSelect(item.key);
-                    return;
-                  }
+                onClick={() => {
                   handleSelect(item.key);
                 }}
               >

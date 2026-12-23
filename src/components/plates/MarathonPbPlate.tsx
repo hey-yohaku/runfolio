@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { Heart } from 'lucide-react';
 import type { MarathonPb } from '../../types/run';
 
@@ -32,6 +32,10 @@ export const MarathonPbPlate = memo(function MarathonPbPlate({
   pbRouteProjection,
   pbCityLabel,
 }: MarathonPbPlateProps) {
+  const uid = useId();
+  const topTeethId = `${uid}-teeth-top`;
+  const botTeethId = `${uid}-teeth-bot`;
+
   return (
           <div
             ref={plateRef}
@@ -40,16 +44,16 @@ export const MarathonPbPlate = memo(function MarathonPbPlate({
               color: 'var(--on-iris)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-[639px]:h-[158px] sm:max-[1099px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between"
+            className="order-4 col-span-2 sm:order-6 sm:col-span-1 max-sm:h-[158px] sm:max-[1100px]:h-[140px] min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[600px] min-[1100px]:w-[322px] min-[1100px]:h-[136px] rounded-[2px] overflow-hidden relative flex flex-col justify-between"
           >
             {/* Top Barcode Teeth SVG */}
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
               <defs>
-                <pattern id="motion-teeth-top" width="4" height="10" patternUnits="userSpaceOnUse">
+                <pattern id={topTeethId} width="4" height="10" patternUnits="userSpaceOnUse">
                   <rect x="0" y="0" width="2" height="10" fill="rgba(var(--on-iris-rgb), 0.92)" />
                 </pattern>
               </defs>
-              <rect width="100%" height="10" fill="url(#motion-teeth-top)" />
+              <rect width="100%" height="10" fill={`url(#${topTeethId})`} />
             </svg>
 
             {/* Rich Nested Topographic Contours (matching Dribbble ticket surface) */}
@@ -78,26 +82,34 @@ export const MarathonPbPlate = memo(function MarathonPbPlate({
             </svg>
 
             {/* Inner Ticket Body: Exact 4-Column PB Telemetry + Real Full Marathon PB GPS Track */}
-            <div className="relative z-10 px-4 max-[639px]:py-3 sm:py-2 flex-1 flex flex-col justify-between pointer-events-none">
+            <div className="relative z-10 px-4 max-sm:py-3 sm:py-2 flex-1 flex flex-col justify-between pointer-events-none">
               <div
-                className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.32] tracking-[0.02em] uppercase"
+                className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.35] tracking-[0.02em] uppercase"
                 style={{ color: 'var(--on-iris)' }}
               >
-                <div>
-                  <div>MARATHON PB</div>
-                  <div className="opacity-95">{pbDistanceLabel}</div>
+                <div className="whitespace-nowrap">
+                  <div className="text-[10px] tracking-[0.04em]" style={{ color: 'rgba(var(--on-iris-rgb), 0.88)' }}>
+                    MARATHON PB
+                  </div>
+                  <div className="font-semibold">{pbDistanceLabel}</div>
                 </div>
-                <div>
-                  <div>PB TIME</div>
+                <div className="whitespace-nowrap">
+                  <div className="text-[10px] tracking-[0.04em]" style={{ color: 'rgba(var(--on-iris-rgb), 0.88)' }}>
+                    PB TIME
+                  </div>
                   <div className="font-semibold tracking-[0.03em]">{pbTimeSpaced}</div>
                 </div>
-                <div>
-                  <div>PACE</div>
-                  <div className="opacity-95">{pbPaceLabel}</div>
+                <div className="whitespace-nowrap">
+                  <div className="text-[10px] tracking-[0.04em]" style={{ color: 'rgba(var(--on-iris-rgb), 0.88)' }}>
+                    PACE
+                  </div>
+                  <div className="font-semibold">{pbPaceLabel}</div>
                 </div>
                 <div className="whitespace-nowrap text-right">
-                  <div>DATE</div>
-                  <div className="opacity-95">{pbDateDot}</div>
+                  <div className="text-[10px] tracking-[0.04em]" style={{ color: 'rgba(var(--on-iris-rgb), 0.88)' }}>
+                    DATE
+                  </div>
+                  <div className="font-semibold">{pbDateDot}</div>
                 </div>
               </div>
 
@@ -175,11 +187,11 @@ export const MarathonPbPlate = memo(function MarathonPbPlate({
             {/* Bottom Barcode Teeth SVG */}
             <svg className="block w-full h-[10px] shrink-0 relative z-10" aria-hidden="true">
               <defs>
-                <pattern id="motion-teeth-bot" width="4" height="10" patternUnits="userSpaceOnUse">
+                <pattern id={botTeethId} width="4" height="10" patternUnits="userSpaceOnUse">
                   <rect x="0" y="0" width="2" height="10" fill="rgba(var(--on-iris-rgb), 0.92)" />
                 </pattern>
               </defs>
-              <rect width="100%" height="10" fill="url(#motion-teeth-bot)" />
+              <rect width="100%" height="10" fill={`url(#${botTeethId})`} />
             </svg>
           </div>
   );

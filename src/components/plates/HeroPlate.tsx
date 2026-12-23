@@ -21,11 +21,11 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-[639px]:aspect-[4/4.35] sm:max-[1099px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
+            className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-sm:aspect-[4/4.35] sm:max-[1100px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
           >
-            {/* Full-bleed inner poster frame: light/dark studio editions switch smoothly with theme */}
+            {/* Full-bleed inner poster frame: isolated backdrop root prevents scaled-ancestor blur bleed */}
             <div
-              className="hero-print-frame relative flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
+              className="hero-print-frame relative isolate flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
               style={{ backgroundColor: 'var(--poster-bg)' }}
             >
               <img
@@ -33,14 +33,16 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
                 alt="黑白动感奔跑主视觉"
                 fetchPriority="high"
                 decoding="async"
-                className="hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] hero-photo-film select-none"
+                draggable={false}
+                className="hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] hero-photo-film select-none"
               />
               <img
                 src="/images/hero-runner-dark.jpg?v=1"
                 alt=""
                 aria-hidden="true"
                 decoding="async"
-                className="hero-img-dark absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] select-none"
+                draggable={false}
+                className="hero-img-dark absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] select-none"
               />
 
               {/* Streamlined 3-layer Progressive Blur for silky transition with lower mobile GPU cost */}
@@ -80,7 +82,10 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
                   style={{ color: 'var(--poster-ink)' }}
                 >
                   <span>{isLoading ? '—' : formatDistance(stats.totalDistanceKm, 1)}</span>
-                  <span className="text-lg font-semibold" style={{ color: 'var(--poster-ink)' }}>
+                  <span
+                    className="text-base sm:text-lg font-semibold tracking-[0.01em]"
+                    style={{ color: 'var(--poster-ink-secondary)' }}
+                  >
                     KM
                   </span>
                 </h1>

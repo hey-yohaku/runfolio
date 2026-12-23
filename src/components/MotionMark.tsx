@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 interface MotionMarkProps {
   className?: string;
   color?: string;
@@ -8,7 +10,7 @@ interface MotionMarkProps {
  * Slanted 3×3 checkered speed-line wave mark inspired by Motion® running identity.
  * Uses crisp geometric parallelograms that subtly breathe in alternating rows.
  */
-export function MotionMark({
+export const MotionMark = memo(function MotionMark({
   className = 'w-7 h-7',
   color = 'currentColor',
   animated = true,
@@ -17,6 +19,7 @@ export function MotionMark({
     <svg
       viewBox="-2 0 40 28"
       fill="none"
+      focusable="false"
       className={`${className} overflow-visible`}
       aria-hidden="true"
     >
@@ -40,4 +43,4 @@ export function MotionMark({
       </g>
     </svg>
   );
-}
+});

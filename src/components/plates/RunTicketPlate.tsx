@@ -70,7 +70,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
               />
 
               {/* Left Half: Full-Bleed Architectural Street Map + Left-to-Right Progressive Blur + DINish Telemetry */}
-              <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[204px] sm:max-[1099px]:min-h-[176px]">
+              <div className="sm:col-span-6 relative isolate z-0 max-sm:h-[203px] sm:max-[1100px]:min-h-[176px]">
                 <div className="absolute inset-0 z-0 overflow-hidden">
                   <Suspense
                     fallback={
@@ -139,7 +139,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                     ) : (
                       <>
                         <span
-                          className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
+                          className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.03em]"
                           style={{ color: 'var(--ink)' }}
                         >
                           {displayRun
@@ -194,7 +194,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
               </div>
 
               {/* Right Half: Connected Recent 5 Runs Date Strip + Selected Run Metadata */}
-              <div className="sm:col-span-6 max-[639px]:px-4 max-[639px]:py-4.5 max-[639px]:gap-4 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 flex flex-col justify-between">
+              <div className="sm:col-span-6 max-sm:px-4 max-sm:py-4 max-sm:gap-3.5 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 flex flex-col justify-between">
                 {/* Top: Recent 5 Runs Calendar Strip directly linked to Left Map */}
                 <div
                   className="flex items-center justify-between gap-1"
@@ -224,8 +224,8 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                             onTouchStart={() => onPrefetchRun?.(run.id)}
                             onFocus={() => onPrefetchRun?.(run.id)}
                             onClick={() => onSelectRecentRun(run)}
-                            className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
-                              active ? '' : 'hover:bg-[var(--surface-subtle)]'
+                            className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:active:scale-100 ${
+                              active ? '' : 'plate-hover-subtle'
                             }`}
                             style={{
                               backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
@@ -234,7 +234,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                           >
                             <span className="font-din text-xs font-semibold">{dayLabel}</span>
                             <span
-                              className="w-1 h-1 rounded-[1px]"
+                              className="w-1 h-1 rounded-[1px] transition-colors duration-150 ease-[var(--ease-out)]"
                               style={{ backgroundColor: active ? 'var(--on-iris)' : 'transparent' }}
                             />
                           </button>
@@ -246,7 +246,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                     onClick={scrollToArchive}
                     aria-label="下滑查看全部跑步记录"
                     title="查看全部跑步记录"
-                    className="flex-1 max-w-[46px] h-12 rounded-[4px] border-0 shadow-none bg-transparent flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] text-[var(--ink)] hover:bg-[var(--surface-subtle)] hover:text-[var(--iris)] active:scale-[0.96]"
+                    className="flex-1 max-w-[46px] h-12 rounded-[4px] border-0 shadow-none bg-transparent flex flex-col items-center justify-center gap-1 cursor-pointer transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] text-[var(--ink)] plate-hover-iris active:scale-[0.97] motion-reduce:active:scale-100"
                   >
                     <MoreHorizontal className="w-4 h-4" strokeWidth={2.4} aria-hidden="true" />
                     <span className="w-1 h-1" aria-hidden="true" />

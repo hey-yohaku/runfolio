@@ -72,8 +72,10 @@
   --ink-muted: #686e78;
   --line: #e4e4e7;
   --line-strong: #d4d4d8;
-  --bar-empty: #ececeb;
-  --bar-idle: #d4d4d8;
+  --bar-empty: #e7e7e5;
+  --bar-idle: #c2c6d0;
+  --bar-hover: #9fa6ba;
+  --ink-dimmed: #9ca2ae;
   --iris: #525bce;
   --iris-bright: #525bce;
   --iris-soft: rgba(82, 91, 206, 0.11);
@@ -117,8 +119,10 @@
   --ink-muted: #808898;
   --line: #232730;
   --line-strong: #323846;
-  --bar-empty: #1c2029;
-  --bar-idle: #323846;
+  --bar-empty: #1e222d;
+  --bar-idle: #3c4354;
+  --bar-hover: #535c73;
+  --ink-dimmed: #5a6272;
   --iris: #7c85f2;
   --iris-bright: #565ec9;
   --iris-soft: rgba(124, 133, 242, 0.16);
@@ -159,6 +163,8 @@
     color: var(--ink);
     font-family: "OPPO Sans 4.0", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
     scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -196,7 +202,9 @@
 
   button:focus-visible,
   a:focus-visible,
-  input:focus-visible {
+  input:focus-visible,
+  select:focus-visible,
+  [role="button"]:focus-visible {
     outline: 2px solid var(--iris);
     outline-offset: 2px;
   }
@@ -218,10 +226,10 @@
 @keyframes checker-wave {
   0%,
   100% {
-    transform: translateX(0px);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translateX(2.4px);
+    transform: translate3d(2.4px, 0, 0);
   }
 }
 
@@ -268,15 +276,15 @@
 .leaflet-control-attribution {
   background: transparent !important;
   color: var(--ink-muted) !important;
-  font-size: 9px !important;
+  font-size: 10px !important;
   line-height: 1.25 !important;
   padding: 0 2px !important;
   margin: 0 22px 4px 0 !important;
   border: 0 !important;
-  opacity: 0.62;
+  opacity: 0.72;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 639.98px) {
   .leaflet-control-attribution {
     margin: 0 18px 8px 0 !important;
   }
@@ -303,9 +311,32 @@
   line-height: 34px !important;
 }
 
-.leaflet-control-zoom a:hover {
-  background: var(--surface-subtle) !important;
-  color: var(--iris) !important;
+@media (pointer: coarse) {
+  .leaflet-control-zoom a {
+    width: 42px !important;
+    height: 42px !important;
+    line-height: 42px !important;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .leaflet-control-zoom a:hover {
+    background: var(--surface-subtle) !important;
+    color: var(--iris) !important;
+  }
+
+  .plate-hover-subtle:hover {
+    background-color: var(--surface-subtle) !important;
+  }
+
+  .plate-hover-iris:hover {
+    background-color: var(--surface-subtle) !important;
+    color: var(--iris) !important;
+  }
+
+  .mileage-bar-btn:hover .mileage-bar-idle {
+    background-color: var(--bar-hover) !important;
+  }
 }
 
 /* Origin-aware, interruptible popover dropdown entrance (aiforui.dev / @starting-style) */
@@ -326,6 +357,12 @@
 /* Theme-matched Hero studio portraits: light high-key vs dark low-key (zero negative invert!) */
 .hero-photo-film {
   filter: grayscale(1) contrast(1.08) brightness(1.02);
+}
+
+.hero-img-light,
+.hero-img-dark {
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out);
 }
 
 .hero-img-light {
@@ -401,6 +438,16 @@
   .motion-wave-odd,
   .motion-wave-even {
     animation: none !important;
+  }
+  .identity-bracket-motion {
+    transition: none !important;
+  }
+  .mileage-bar-fill {
+    transition: background-color 150ms ease !important;
+  }
+  .hero-img-light,
+  .hero-img-dark {
+    transition: opacity 140ms ease;
   }
   .popover-menu {
     transition: opacity 140ms ease;
