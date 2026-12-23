@@ -63,8 +63,8 @@ function resolvePalette(theme: ThemeMode): OverlayPalette {
 }
 
 /**
- * Live 2D Box2D wireframe & collision impulse overlay shown on desktop (>= 1100px)
- * during CLICK · MOTION burst/drop phases and cleanly hidden during fly-in restore.
+ * Live 2D Box2D CAD Blueprint Wireframe & collision impulse overlay for both the
+ * desktop (>= 1100px) stage arena and the < 1100px Viewport Blueprint Chamber.
  * Imperatively updated via ref so 120Hz physics triggers zero React re-renders and
  * zero per-frame getComputedStyle recalculations.
  */
@@ -123,6 +123,9 @@ export const PhysicsDebugOverlay = forwardRef<
       if (!frame) return;
 
       const pal = paletteRef.current;
+      const floorOffset = frame.bottomFloorOffset ?? 2;
+      const floorY = height - floorOffset;
+      const scrollDy = frame.scrollDy ?? 0;
 
       // Subtle 28px engineering graph paper grid (cached Path2D)
       ctx.strokeStyle = pal.gridStroke;
@@ -142,33 +145,41 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.stroke();
       }
 
-      // Floor status line at bottom of arena
+      // Floor status line at height - bottomFloorOffset (height - 12 mobile, height - 2 desktop)
       ctx.save();
       ctx.strokeStyle = frame.floorOn ? pal.irisSolid : pal.floorOffStroke;
       ctx.lineWidth = 2;
       if (!frame.floorOn) ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.moveTo(0, height - 2);
-      ctx.lineTo(width, height - 2);
+      ctx.moveTo(0, floorY);
+      ctx.lineTo(width, floorY);
       ctx.stroke();
       ctx.restore();
 
-      // Draw target dashed slots & live rotated rigid bodies + velocity vectors
+      // Draw 1.0x dashed rest-slot outlines & live scaled/rotated CAD rigid bodies + velocity vectors
       for (let i = 0; i < frame.bodies.length; i++) {
         const b = frame.bodies[i];
+        const slotW = b.origWidth ?? b.width;
+        const slotH = b.origHeight ?? b.height;
+        const slotCenterY = b.restY - scrollDy;
+
         ctx.save();
         ctx.strokeStyle = b.state === 'locked' ? pal.lockedStroke : pal.freeStroke;
         ctx.lineWidth = b.state === 'locked' ? 1.5 : 1;
         if (b.state !== 'locked') ctx.setLineDash([4, 4]);
         ctx.strokeRect(
-          b.restX - b.width / 2,
-          b.restY - b.height / 2,
-          b.width,
-          b.height
+          b.restX - slotW / 2,
+          slotCenterY - slotH / 2,
+          slotW,
+          slotH
         );
         ctx.restore();
 
         if (b.state === 'out') continue;
+
+        const scale = b.scale ?? 1;
+        const liveW = slotW * scale;
+        const liveH = slotH * scale;
 
         ctx.save();
         ctx.translate(b.x, b.y);
@@ -176,8 +187,8 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.fillStyle = b.state === 'locked' ? pal.lockedFill : pal.freeFill;
         ctx.strokeStyle = pal.irisSolid;
         ctx.lineWidth = 1.5;
-        ctx.fillRect(-b.width / 2, -b.height / 2, b.width, b.height);
-        ctx.strokeRect(-b.width / 2, -b.height / 2, b.width, b.height);
+        ctx.fillRect(-liveW / 2, -liveH / 2, liveW, liveH);
+        ctx.strokeRect(-liveW / 2, -liveH / 2, liveW, liveH);
 
         ctx.beginPath();
         ctx.moveTo(-6, 0);
@@ -188,17 +199,19 @@ export const PhysicsDebugOverlay = forwardRef<
 
         ctx.fillStyle = pal.irisSolid;
         ctx.font = '600 11px "DINish", monospace';
+        const maxLabelW = Math.max(44, liveW - 14);
         ctx.fillText(
           `${b.label.toUpperCase()} · ${b.speedPx} px/s`,
-          -b.width / 2 + 8,
-          -b.height / 2 + 16
+          -liveW / 2 + 8,
+          -liveH / 2 + 16,
+          maxLabelW
         );
         ctx.restore();
 
         if (b.speedPx > 35) {
-          const scale = 0.14;
-          const ex = b.x + b.vx * scale;
-          const ey = b.y + b.vy * scale;
+          const vecScale = 0.14;
+          const ex = b.x + b.vx * vecScale;
+          const ey = b.y + b.vy * vecScale;
           ctx.save();
           ctx.strokeStyle = pal.danger;
           ctx.lineWidth = 1.6;

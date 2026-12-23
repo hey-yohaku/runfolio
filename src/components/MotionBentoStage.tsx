@@ -33,120 +33,16 @@ import { RunTicketPlate } from './plates/RunTicketPlate';
 import { MarathonPbPlate } from './plates/MarathonPbPlate';
 
 const DESKTOP_STAGE_MIN_WIDTH = 1100;
-const MOBILE_RESIDUAL_DECAY_SEC = 0.16;
-const MOBILE_ORIGIN_DURATION_SEC = 0.45;
-const MOBILE_CARD_DURATION_SEC = 0.5;
+const TABLET_MIN_WIDTH = 640;
+const PHONE_BODY_SCALE = 0.66;
+const TABLET_BODY_SCALE = 0.74;
+const DESKTOP_BODY_SCALE = 1.0;
+const MOBILE_TOP_WALL_Y = 68;
+const MOBILE_BOTTOM_FLOOR_OFFSET = 12;
+const DESKTOP_BOTTOM_FLOOR_OFFSET = 2;
+const VIEWPORT_CHAMBER_MARGIN_Y = 120;
+const WIDTH_RESIZE_STOP_THRESHOLD = 24;
 const REDUCED_MOTION_FEEDBACK_MS = 360;
-
-interface MobilePlatePose {
-  tx: number;
-  ty: number;
-  scaleDelta: number;
-  rotateDeg: number;
-}
-
-interface MobileRiffleTarget {
-  id: string;
-  isOrigin: boolean;
-  delaySec: number;
-  durationSec: number;
-  dipY: number;
-  dipScaleDelta: number;
-  liftY: number;
-  liftScaleDelta: number;
-  pushX: number;
-  tiltDeg: number;
-  residual: MobilePlatePose;
-}
-
-function clamp01(v: number): number {
-  return v <= 0 ? 0 : v >= 1 ? 1 : v;
-}
-
-/** Strong ease-out (quartic) for immediate responsiveness & seamless interruption blend */
-function easeOutQuart(t: number): number {
-  const inv = 1 - clamp01(t);
-  return 1 - inv * inv * inv * inv;
-}
-
-/**
- * C1/C2-smooth crest-to-slot magnetic settle with strictly zero bounce/overshoot:
- * H(0) = 1, H'(0) = 0, H(1) = 0, H'(1) = 0, H''(1) = 0.
- */
-function magneticSettle(t: number): number {
-  const p = clamp01(t);
-  const inv = 1 - p;
-  return inv * inv * inv * (1 + 3 * p);
-}
-
-function evalMobileWave(target: MobileRiffleTarget, localSec: number): MobilePlatePose {
-  if (localSec <= 0 || localSec >= target.durationSec) {
-    return { tx: 0, ty: 0, scaleDelta: 0, rotateDeg: 0 };
-  }
-
-  const u = localSec / target.durationSec;
-
-  if (target.isOrigin) {
-    // Tactile launch pulse on MotionPlate itself: brisk detent -> upward release -> magnetic lock
-    if (u <= 0.16) {
-      const s = Math.sin(((u / 0.16) * Math.PI) / 2);
-      return {
-        tx: 0,
-        ty: target.dipY * s,
-        scaleDelta: target.dipScaleDelta * s,
-        rotateDeg: -target.tiltDeg * 0.35 * s,
-      };
-    }
-    if (u <= 0.46) {
-      const p = (u - 0.16) / 0.3;
-      const s = 0.5 - 0.5 * Math.cos(Math.PI * Math.pow(p, 0.82));
-      return {
-        tx: 0,
-        ty: target.dipY + (target.liftY - target.dipY) * s,
-        scaleDelta: target.dipScaleDelta + (target.liftScaleDelta - target.dipScaleDelta) * s,
-        rotateDeg: -target.tiltDeg * 0.35 + target.tiltDeg * 1.35 * s,
-      };
-    }
-    const h = magneticSettle((u - 0.46) / 0.54);
-    return {
-      tx: 0,
-      ty: target.liftY * h,
-      scaleDelta: target.liftScaleDelta * h,
-      rotateDeg: target.tiltDeg * h,
-    };
-  }
-
-  // Neighbor cards: cushion dip (scale 0.965) -> crisp Swiss-editorial lift & riffle -> magnetic settle
-  if (u <= 0.21) {
-    const s = Math.sin(((u / 0.21) * Math.PI) / 2);
-    return {
-      tx: -target.pushX * 0.18 * s,
-      ty: target.dipY * s,
-      scaleDelta: target.dipScaleDelta * s,
-      rotateDeg: -target.tiltDeg * 0.24 * s,
-    };
-  }
-  if (u <= 0.51) {
-    const p = (u - 0.21) / 0.3;
-    const s = 0.5 - 0.5 * Math.cos(Math.PI * Math.pow(p, 0.84));
-    const startX = -target.pushX * 0.18;
-    const startDeg = -target.tiltDeg * 0.24;
-    return {
-      tx: startX + (target.pushX - startX) * s,
-      ty: target.dipY + (target.liftY - target.dipY) * s,
-      scaleDelta: target.dipScaleDelta + (target.liftScaleDelta - target.dipScaleDelta) * s,
-      rotateDeg: startDeg + (target.tiltDeg - startDeg) * s,
-    };
-  }
-
-  const h = magneticSettle((u - 0.51) / 0.49);
-  return {
-    tx: target.pushX * h,
-    ty: target.liftY * h,
-    scaleDelta: target.liftScaleDelta * h,
-    rotateDeg: target.tiltDeg * h,
-  };
-}
 
 let debugOverlayModulePromise: Promise<typeof import('./PhysicsDebugOverlay')> | null = null;
 function loadDebugOverlayModule() {
@@ -223,11 +119,9 @@ export function MotionBentoStage({
   const wireframeVisibleRef = useRef(false);
   const triggerGenRef = useRef(0);
   const plateOutStateRef = useRef<Record<string, boolean>>({});
-
-  // Mobile (< 1100px) radial riffle choreography state (pure rAF, zero planck.js)
-  const mobileRafRef = useRef(0);
-  const mobileTargetsRef = useRef<MobileRiffleTarget[]>([]);
-  const mobilePoseRef = useRef<Record<string, MobilePlatePose>>({});
+  const runModeRef = useRef<'idle' | 'desktop' | 'chamber'>('idle');
+  const startScrollYRef = useRef(0);
+  const startVwRef = useRef(0);
   const reducedMotionTimerRef = useRef(0);
 
   const scrolledRef = useRef(false);
@@ -239,10 +133,11 @@ export function MotionBentoStage({
   );
 
   const [isAnimating, setIsAnimating] = useState(false);
+  const [isPhysicsActive, setIsPhysicsActive] = useState(false);
   const [showWireframe, setShowWireframe] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 1060, height: 740 });
   const [isCompactViewport, setIsCompactViewport] = useState(
-    () => (typeof window !== 'undefined' ? window.innerWidth < 640 : false)
+    () => (typeof window !== 'undefined' ? window.innerWidth < TABLET_MIN_WIDTH : false)
   );
   const [isDesktopStage, setIsDesktopStage] = useState(
     () => (typeof window !== 'undefined' ? window.innerWidth >= DESKTOP_STAGE_MIN_WIDTH : true)
@@ -293,25 +188,21 @@ export function MotionBentoStage({
 
   const stopAllMotion = useCallback(() => {
     triggerGenRef.current += 1;
+    runModeRef.current = 'idle';
     if (engineRef.current?.isRunning()) {
       engineRef.current.stop();
-    }
-    if (mobileRafRef.current !== 0) {
-      window.cancelAnimationFrame(mobileRafRef.current);
-      mobileRafRef.current = 0;
     }
     if (reducedMotionTimerRef.current !== 0) {
       window.clearTimeout(reducedMotionTimerRef.current);
       reducedMotionTimerRef.current = 0;
     }
-    mobileTargetsRef.current = [];
-    mobilePoseRef.current = {};
     debugOverlayRef.current?.drawFrame(null);
     clearPlateTransforms();
     if (wireframeVisibleRef.current) {
       wireframeVisibleRef.current = false;
       setShowWireframe(false);
     }
+    setIsPhysicsActive((prev) => (prev ? false : prev));
     setIsAnimating((prev) => (prev ? false : prev));
   }, [clearPlateTransforms]);
 
@@ -321,29 +212,35 @@ export function MotionBentoStage({
       resizeRaf = 0;
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const nextCompact = w < 640;
+      const nextCompact = w < TABLET_MIN_WIDTH;
       const nextDesktop = w >= DESKTOP_STAGE_MIN_WIDTH;
 
       setIsCompactViewport((prev) => (prev === nextCompact ? prev : nextCompact));
       setIsDesktopStage((prev) => (prev === nextDesktop ? prev : nextDesktop));
 
-      const widthChanged = Math.abs(w - lastViewportWidthRef.current) >= 2;
-      const crossedStageMode =
-        (lastViewportWidthRef.current >= DESKTOP_STAGE_MIN_WIDTH) !== nextDesktop;
-      const desktopHeightChanged =
-        nextDesktop && Math.abs(h - lastViewportHeightRef.current) >= 8;
-
+      const prevW = lastViewportWidthRef.current;
+      const prevH = lastViewportHeightRef.current;
       lastViewportWidthRef.current = w;
       lastViewportHeightRef.current = h;
 
-      // Ignore mobile browser URL-bar height-only shifts so vertical scroll never aborts active riffle;
-      // immediately clean up on genuine width changes, rotation, or <1100px <-> >=1100px crossings.
-      if (widthChanged || crossedStageMode || desktopHeightChanged) {
-        if (
-          engineRef.current?.isRunning() ||
-          mobileRafRef.current !== 0 ||
-          reducedMotionTimerRef.current !== 0
-        ) {
+      const crossedStageMode = (prevW >= DESKTOP_STAGE_MIN_WIDTH) !== nextDesktop;
+      const crossedCompactMode = (prevW < TABLET_MIN_WIDTH) !== nextCompact;
+      const desktopSizeChanged =
+        nextDesktop && (Math.abs(w - prevW) >= 2 || Math.abs(h - prevH) >= 8);
+      const chamberWidthChanged =
+        !nextDesktop &&
+        runModeRef.current === 'chamber' &&
+        Math.abs(w - startVwRef.current) > WIDTH_RESIZE_STOP_THRESHOLD;
+
+      // Ignore minor iOS Safari URL-bar height-only shifts on < 1100px so scrolling never aborts physics;
+      // cleanly stop & clear inline styles on width changes > 24px, orientation flips, or breakpoint crossings.
+      if (
+        crossedStageMode ||
+        crossedCompactMode ||
+        desktopSizeChanged ||
+        chamberWidthChanged
+      ) {
+        if (engineRef.current?.isRunning() || reducedMotionTimerRef.current !== 0) {
           stopAllMotion();
         }
       }
@@ -363,30 +260,60 @@ export function MotionBentoStage({
 
   const applyPhysicsFrame = useCallback(
     (nextFrame: PhysicsFrame) => {
-      const shouldShowWireframe =
-        nextFrame.phase === 'burst' ||
-        nextFrame.phase === 'drop' ||
-        nextFrame.phase === 'empty';
-      if (shouldShowWireframe !== wireframeVisibleRef.current) {
-        wireframeVisibleRef.current = shouldShowWireframe;
-        setShowWireframe(shouldShowWireframe);
+      const isChamber = runModeRef.current === 'chamber';
+
+      if (isChamber) {
+        // Keep Viewport Blueprint Chamber overlay visible through burst, drop, empty, and flyin,
+        // fading out smoothly over the final ~200ms after cards lock & flash solid-iris in their CAD slots.
+        const allNearlyLocked =
+          nextFrame.phase === 'flyin' &&
+          nextFrame.bodies.length > 0 &&
+          nextFrame.bodies.every((b) => b.flyProgress >= 0.92);
+        const shouldShowWireframe =
+          nextFrame.phase === 'burst' ||
+          nextFrame.phase === 'drop' ||
+          nextFrame.phase === 'empty' ||
+          (nextFrame.phase === 'flyin' && !allNearlyLocked);
+
+        if (shouldShowWireframe !== wireframeVisibleRef.current) {
+          wireframeVisibleRef.current = shouldShowWireframe;
+          setShowWireframe(shouldShowWireframe);
+        }
+        if (nextFrame.phase !== 'rest') {
+          debugOverlayRef.current?.drawFrame(nextFrame);
+        }
+      } else {
+        // Desktop (>= 1100px): exact original wireframe phase behavior
+        const shouldShowWireframe =
+          nextFrame.phase === 'burst' ||
+          nextFrame.phase === 'drop' ||
+          nextFrame.phase === 'empty';
+        if (shouldShowWireframe !== wireframeVisibleRef.current) {
+          wireframeVisibleRef.current = shouldShowWireframe;
+          setShowWireframe(shouldShowWireframe);
+        }
+        if (shouldShowWireframe) {
+          debugOverlayRef.current?.drawFrame(nextFrame);
+        } else if (nextFrame.phase === 'flyin') {
+          debugOverlayRef.current?.drawFrame(null);
+        }
       }
-      if (shouldShowWireframe) {
-        debugOverlayRef.current?.drawFrame(nextFrame);
-      } else if (nextFrame.phase === 'flyin') {
-        debugOverlayRef.current?.drawFrame(null);
-      }
+
       if (nextFrame.phase === 'rest') {
         clearPlateTransforms();
         return;
       }
+
+      const scrollDy = isChamber ? nextFrame.scrollDy : 0;
       for (let i = 0; i < nextFrame.bodies.length; i++) {
         const b = nextFrame.bodies[i];
         const el = plateRefs.current[b.id];
         if (!el) continue;
         const dx = b.x - b.restX;
-        const dy = b.y - b.restY;
-        el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad)`;
+        const dy = b.y - b.restY + scrollDy;
+        el.style.transform = isChamber
+          ? `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad) scale(${b.scale.toFixed(4)})`
+          : `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${b.angle.toFixed(4)}rad)`;
         const isOut = b.state === 'out';
         if (plateOutStateRef.current[b.id] !== isOut) {
           plateOutStateRef.current[b.id] = isOut;
@@ -404,11 +331,9 @@ export function MotionBentoStage({
     };
   }, [stopAllMotion]);
 
-  // Prefetch Planck.js & DebugOverlay ONLY on >= 1100px desktop with motion enabled
+  // Prefetch Planck.js & DebugOverlay on demand (pointer enter, touch start, or focus on MotionPlate)
   const prefetchPhysics = useCallback(() => {
-    if (typeof window === 'undefined' || window.innerWidth < DESKTOP_STAGE_MIN_WIDTH) {
-      return;
-    }
+    if (typeof window === 'undefined') return;
     const prefersReduced =
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     if (prefersReduced) return;
@@ -428,9 +353,12 @@ export function MotionBentoStage({
       engineRef.current = new mod.StagePhysicsEngine({
         onFrame: (nextFrame) => applyPhysicsFrame(nextFrame),
         onComplete: () => {
+          runModeRef.current = 'idle';
+          debugOverlayRef.current?.drawFrame(null);
           clearPlateTransforms();
           wireframeVisibleRef.current = false;
           setShowWireframe(false);
+          setIsPhysicsActive(false);
           setIsAnimating(false);
         },
       });
@@ -438,17 +366,14 @@ export function MotionBentoStage({
     return engineRef.current;
   }, [applyPhysicsFrame, clearPlateTransforms]);
 
-  const measurePlates = useCallback((): PlateRect[] => {
-    const stageEl = stageRef.current;
-    if (!stageEl) return [];
-    const stageRect = stageEl.getBoundingClientRect();
+  const measureDesktopPlates = useCallback((stageRect: DOMRect): PlateRect[] => {
     const out: PlateRect[] = [];
-
     for (let i = 0; i < PLATE_META.length; i++) {
       const meta = PLATE_META[i];
       const el = plateRefs.current[meta.id];
       if (!el) continue;
       const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
       out.push({
         id: meta.id,
         label: meta.label,
@@ -456,230 +381,35 @@ export function MotionBentoStage({
         y: r.top - stageRect.top,
         width: r.width,
         height: r.height,
+        bodyScale: DESKTOP_BODY_SCALE,
       });
     }
     return out;
   }, []);
 
-  /**
-   * Signature < 1100px Tactile Telemetry Riffle / Radial Wave Choreography.
-   * Pure GPU-composited transform wave radiating from MotionPlate's layout center,
-   * 100% velocity/pose-interruptible without loading Planck.js or PhysicsDebugOverlay.
-   */
-  const startMobileRiffle = useCallback(
-    (onMidSwap?: () => void) => {
-      if (engineRef.current?.isRunning()) {
-        engineRef.current.stop();
-        clearPlateTransforms();
-      }
-      if (wireframeVisibleRef.current) {
-        wireframeVisibleRef.current = false;
-        setShowWireframe(false);
-      }
-      if (mobileRafRef.current !== 0) {
-        window.cancelAnimationFrame(mobileRafRef.current);
-        mobileRafRef.current = 0;
-      }
-      if (reducedMotionTimerRef.current !== 0) {
-        window.clearTimeout(reducedMotionTimerRef.current);
-        reducedMotionTimerRef.current = 0;
-      }
-
-      // Measure untransformed layout slots via offsetLeft/offsetTop so mid-wave re-taps
-      // never strip transforms or cause a single-frame jump.
-      interface MeasuredSlot {
-        id: string;
-        cx: number;
-        cy: number;
-        width: number;
-        height: number;
-        el: HTMLDivElement;
-      }
-      const slots: MeasuredSlot[] = [];
-      let originSlot: MeasuredSlot | null = null;
-
-      for (let i = 0; i < PLATE_META.length; i++) {
-        const id = PLATE_META[i].id;
-        const el = plateRefs.current[id];
-        if (!el) continue;
-        const width = el.offsetWidth;
-        const height = el.offsetHeight;
-        if (width <= 0 || height <= 0) continue;
-        const slot: MeasuredSlot = {
-          id,
-          cx: el.offsetLeft + width / 2,
-          cy: el.offsetTop + height / 2,
-          width,
-          height,
-          el,
-        };
-        slots.push(slot);
-        if (id === 'logo') originSlot = slot;
-      }
-
-      if (slots.length === 0) {
-        onMidSwap?.();
-        return;
-      }
-
-      const originX = originSlot ? originSlot.cx : slots[0].cx;
-      const originY = originSlot ? originSlot.cy : slots[0].cy;
-
-      const neighbors = slots
-        .filter((s) => s.id !== 'logo')
-        .map((s) => {
-          const dx = s.cx - originX;
-          const dy = s.cy - originY;
-          return {
-            ...s,
-            dx,
-            dy,
-            dist: Math.hypot(dx, dy),
-          };
-        })
-        .sort((a, b) => a.dist - b.dist || a.cy - b.cy || a.cx - b.cx);
-
-      const maxDist = Math.max(1, neighbors[neighbors.length - 1]?.dist ?? 1);
-      const targets: MobileRiffleTarget[] = [];
-
-      if (originSlot) {
-        const prevPose = mobilePoseRef.current[originSlot.id] ?? {
-          tx: 0,
-          ty: 0,
-          scaleDelta: 0,
-          rotateDeg: 0,
-        };
-        originSlot.el.style.willChange = 'transform';
-        originSlot.el.style.zIndex = '6';
-        targets.push({
-          id: originSlot.id,
-          isOrigin: true,
-          delaySec: 0,
-          durationSec: MOBILE_ORIGIN_DURATION_SEC,
-          dipY: 2.2,
-          dipScaleDelta: -0.024,
-          liftY: -7.5,
-          liftScaleDelta: 0.02,
-          pushX: 0,
-          tiltDeg: 0.95,
-          residual: { ...prevPose },
-        });
-      }
-
-      for (let idx = 0; idx < neighbors.length; idx++) {
-        const n = neighbors[idx];
-        const rank = idx + 1;
-        const distRatio = n.dist / maxDist;
-        // ~32-38ms radial stagger per card; farthest card starts at ~240ms, settles by ~740ms
-        const delaySec = rank * 0.031 + distRatio * 0.023;
-        const massFactor = clamp01((n.height - 130) / 260);
-        const distAttenuation = 1 - 0.16 * distRatio;
-
-        // Crisp vertical lift (-10.5px on heavy hero/ticket up to -17px on compact telemetry cards)
-        const liftY = -(17.0 - massFactor * 4.6) * distAttenuation;
-        const ux = n.dist > 1 ? n.dx / n.dist : 0;
-        const pushX = ux * 4.8 * distAttenuation;
-
-        // Gentle architectural Swiss-editorial tilt (±1.28° to ±2.05°), fanning outward when lateral
-        const tiltMagnitude = (2.05 - massFactor * 0.68) * (1 - 0.08 * distRatio);
-        const tiltSign =
-          Math.abs(n.dx) > 36 ? (n.dx < 0 ? -1 : 1) : rank % 2 === 1 ? -1 : 1;
-
-        const prevPose = mobilePoseRef.current[n.id] ?? {
-          tx: 0,
-          ty: 0,
-          scaleDelta: 0,
-          rotateDeg: 0,
-        };
-        n.el.style.willChange = 'transform';
-
-        targets.push({
-          id: n.id,
-          isOrigin: false,
-          delaySec,
-          durationSec: MOBILE_CARD_DURATION_SEC,
-          dipY: 3.2,
-          dipScaleDelta: -0.035, // Exact scale(0.965) tactile cushion dip
-          liftY,
-          liftScaleDelta: 0.018, // Exact scale(1.018) architectural lift
-          pushX,
-          tiltDeg: tiltSign * tiltMagnitude,
-          residual: { ...prevPose },
-        });
-      }
-
-      mobileTargetsRef.current = targets;
-      const totalDurationSec = targets.reduce(
-        (max, t) => Math.max(max, t.delaySec + t.durationSec),
-        MOBILE_ORIGIN_DURATION_SEC
-      );
-
-      const myGen = ++triggerGenRef.current;
-      const startTs = performance.now();
-      let swapped = false;
-      setIsAnimating(true);
-
-      const step = (now: number) => {
-        if (myGen !== triggerGenRef.current) return;
-        const elapsedSec = Math.max(0, (now - startTs) / 1000);
-
-        if (!swapped && elapsedSec >= 0.22) {
-          swapped = true;
-          onMidSwap?.();
-        }
-
-        if (elapsedSec >= totalDurationSec) {
-          if (!swapped) {
-            swapped = true;
-            onMidSwap?.();
-          }
-          mobileRafRef.current = 0;
-          mobileTargetsRef.current = [];
-          mobilePoseRef.current = {};
-          clearPlateTransforms();
-          setIsAnimating(false);
-          return;
-        }
-
-        const residualWeight =
-          elapsedSec >= MOBILE_RESIDUAL_DECAY_SEC
-            ? 0
-            : 1 - easeOutQuart(elapsedSec / MOBILE_RESIDUAL_DECAY_SEC);
-
-        const activeTargets = mobileTargetsRef.current;
-        for (let i = 0; i < activeTargets.length; i++) {
-          const t = activeTargets[i];
-          const el = plateRefs.current[t.id];
-          if (!el) continue;
-
-          const wave = evalMobileWave(t, elapsedSec - t.delaySec);
-          const tx = t.residual.tx * residualWeight + wave.tx;
-          const ty = t.residual.ty * residualWeight + wave.ty;
-          const scaleDelta = t.residual.scaleDelta * residualWeight + wave.scaleDelta;
-          const rotateDeg = t.residual.rotateDeg * residualWeight + wave.rotateDeg;
-
-          let pose = mobilePoseRef.current[t.id];
-          if (!pose) {
-            pose = { tx, ty, scaleDelta, rotateDeg };
-            mobilePoseRef.current[t.id] = pose;
-          } else {
-            pose.tx = tx;
-            pose.ty = ty;
-            pose.scaleDelta = scaleDelta;
-            pose.rotateDeg = rotateDeg;
-          }
-
-          const scale = 1 + scaleDelta;
-          el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotate(${rotateDeg.toFixed(3)}deg)`;
-        }
-
-        mobileRafRef.current = window.requestAnimationFrame(step);
-      };
-
-      mobileRafRef.current = window.requestAnimationFrame(step);
-    },
-    [clearPlateTransforms]
-  );
+  const measureChamberPlates = useCallback((vh: number, bodyScale: number): PlateRect[] => {
+    const out: PlateRect[] = [];
+    for (let i = 0; i < PLATE_META.length; i++) {
+      const meta = PLATE_META[i];
+      const el = plateRefs.current[meta.id];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const intersectsNearViewport =
+        r.bottom >= -VIEWPORT_CHAMBER_MARGIN_Y && r.top <= vh + VIEWPORT_CHAMBER_MARGIN_Y;
+      if (meta.id !== 'logo' && !intersectsNearViewport) continue;
+      out.push({
+        id: meta.id,
+        label: meta.label,
+        x: r.left,
+        y: r.top,
+        width: r.width,
+        height: r.height,
+        bodyScale,
+      });
+    }
+    return out;
+  }, []);
 
   const triggerBurstDropFlyin = useCallback(
     async (onEmptySwap?: () => void) => {
@@ -699,57 +429,96 @@ export function MotionBentoStage({
         return;
       }
 
-      const stageEl = stageRef.current;
-      if (!stageEl) {
+      if (!stageRef.current) {
         onEmptySwap?.();
         return;
-      }
-
-      // Mobile & Tablet (< 1100px): Tactile Telemetry Riffle without Planck.js or DebugOverlay
-      if (window.innerWidth < DESKTOP_STAGE_MIN_WIDTH) {
-        startMobileRiffle(onEmptySwap);
-        return;
-      }
-
-      // Desktop (>= 1100px): 120Hz Planck.js rigid-body Burst -> Drop -> Fly-in + Wireframe
-      if (mobileRafRef.current !== 0) {
-        window.cancelAnimationFrame(mobileRafRef.current);
-        mobileRafRef.current = 0;
-        mobileTargetsRef.current = [];
-        mobilePoseRef.current = {};
-        clearPlateTransforms();
       }
 
       const myGen = ++triggerGenRef.current;
       const engine = await ensurePhysicsEngine();
-      if (
-        myGen !== triggerGenRef.current ||
-        !engine ||
-        !stageRef.current ||
-        window.innerWidth < DESKTOP_STAGE_MIN_WIDTH
-      ) {
+      if (myGen !== triggerGenRef.current || !engine || !stageRef.current) {
         onEmptySwap?.();
         return;
       }
 
-      // Interruptible: cleanly clear any mid-flight transform before measuring rest slots
+      // Interruptible: cleanly stop & clear any mid-flight inline styles before measuring rest slots
       if (engine.isRunning()) {
         engine.stop();
-        clearPlateTransforms();
       }
+      clearPlateTransforms();
+
+      const vw = window.innerWidth;
+      if (vw < DESKTOP_STAGE_MIN_WIDTH) {
+        // Mobile & Tablet (< 1100px): Viewport Blueprint Chamber
+        const vh = Math.round(window.visualViewport?.height || window.innerHeight);
+        const bodyScale = vw < TABLET_MIN_WIDTH ? PHONE_BODY_SCALE : TABLET_BODY_SCALE;
+        startScrollYRef.current = window.scrollY;
+        startVwRef.current = vw;
+
+        const plates = measureChamberPlates(vh, bodyScale);
+        if (plates.length === 0) {
+          onEmptySwap?.();
+          return;
+        }
+
+        runModeRef.current = 'chamber';
+        setIsDesktopStage(false);
+        setStageSize((prev) =>
+          prev.width === vw && prev.height === vh ? prev : { width: vw, height: vh }
+        );
+
+        // Prime z-20 stacking & GPU layers on selected chamber plates, and isolate unselected plates at z-0
+        // so inner z-30 ornaments (e.g. RunTicketPlate V-notches) never bleed above tumbling cards.
+        const selectedIds = new Set<string>();
+        for (let i = 0; i < plates.length; i++) {
+          selectedIds.add(plates[i].id);
+        }
+        for (let i = 0; i < PLATE_META.length; i++) {
+          const id = PLATE_META[i].id;
+          const el = plateRefs.current[id];
+          if (!el) continue;
+          if (selectedIds.has(id)) {
+            el.style.willChange = 'transform, opacity';
+            el.style.pointerEvents = id === 'logo' ? '' : 'none';
+            el.style.zIndex = '20';
+            plateOutStateRef.current[id] = false;
+          } else {
+            el.style.zIndex = '0';
+          }
+        }
+
+        wireframeVisibleRef.current = true;
+        setShowWireframe(true);
+        setIsPhysicsActive(true);
+        setIsAnimating(true);
+        engine.start(plates, vw, vh, onEmptySwap, {
+          bodyScale,
+          topWallY: MOBILE_TOP_WALL_Y,
+          bottomFloorOffset: MOBILE_BOTTOM_FLOOR_OFFSET,
+          isViewportChamber: true,
+          getScrollOffset: () => window.scrollY - startScrollYRef.current,
+        });
+        return;
+      }
+
+      // Desktop (>= 1100px): Exact 1060x740 stage-local 120Hz Planck.js arena
       const stageRect = stageRef.current.getBoundingClientRect();
-      setStageSize((prev) =>
-        prev.width === stageRect.width && prev.height === stageRect.height
-          ? prev
-          : { width: stageRect.width, height: stageRect.height }
-      );
-      const plates = measurePlates();
+      const plates = measureDesktopPlates(stageRect);
       if (plates.length === 0) {
         onEmptySwap?.();
         return;
       }
 
-      // Prime GPU layers & pointer-events once per run rather than re-dirtying every frame
+      runModeRef.current = 'desktop';
+      startVwRef.current = vw;
+      startScrollYRef.current = window.scrollY;
+      setIsDesktopStage(true);
+      setStageSize((prev) =>
+        prev.width === stageRect.width && prev.height === stageRect.height
+          ? prev
+          : { width: stageRect.width, height: stageRect.height }
+      );
+
       for (let i = 0; i < PLATE_META.length; i++) {
         const id = PLATE_META[i].id;
         const el = plateRefs.current[id];
@@ -761,10 +530,16 @@ export function MotionBentoStage({
 
       wireframeVisibleRef.current = true;
       setShowWireframe(true);
+      setIsPhysicsActive(true);
       setIsAnimating(true);
-      engine.start(plates, stageRect.width, stageRect.height, onEmptySwap);
+      engine.start(plates, stageRect.width, stageRect.height, onEmptySwap, {
+        bodyScale: DESKTOP_BODY_SCALE,
+        topWallY: 0,
+        bottomFloorOffset: DESKTOP_BOTTOM_FLOOR_OFFSET,
+        isViewportChamber: false,
+      });
     },
-    [clearPlateTransforms, ensurePhysicsEngine, measurePlates, startMobileRiffle]
+    [clearPlateTransforms, ensurePhysicsEngine, measureChamberPlates, measureDesktopPlates]
   );
 
   const plateRefSetters = useMemo(() => {
@@ -900,6 +675,25 @@ export function MotionBentoStage({
         </div>
       </header>
 
+      {/* Mobile & Tablet (< 1100px) Viewport Blueprint Chamber CAD Overlay:
+          fixed inset-0 z-30 above z-20 tumbling plates and below z-40 top header */}
+      {isPhysicsActive && !isDesktopStage && (
+        <div
+          className="fixed inset-0 z-30 pointer-events-none"
+          style={{ width: stageSize.width, height: stageSize.height }}
+        >
+          <Suspense fallback={null}>
+            <LazyPhysicsDebugOverlay
+              ref={debugOverlayRef}
+              width={stageSize.width}
+              height={stageSize.height}
+              theme={theme}
+              visible={showWireframe}
+            />
+          </Suspense>
+        </div>
+      )}
+
       {/* =====================================================================
           THE EXACT 8-PLATE SCULPTURAL ASYMMETRIC DRIBBBLE ARTBOARD
           Desktop (≥1100px): Exact 1060×740 floating collage on open #EAEAE8 canvas
@@ -908,10 +702,11 @@ export function MotionBentoStage({
           ===================================================================== */}
       <div
         ref={stageRef}
+        style={isPhysicsActive && !isDesktopStage ? { zIndex: 25 } : undefined}
         className="relative w-full max-sm:max-w-[460px] sm:max-[1100px]:max-w-[680px] max-[1100px]:grid max-[1100px]:grid-cols-2 max-[1100px]:gap-3 sm:max-[1100px]:gap-3.5 min-[1100px]:w-[1060px] min-[1100px]:h-[740px] min-[1100px]:block overflow-visible"
       >
-        {/* Live 120Hz Box2D Wireframe Layer: lazy-loaded strictly on >= 1100px desktop */}
-        {isAnimating && isDesktopStage && (
+        {/* Desktop (>= 1100px) Stage-Local 120Hz Box2D Wireframe Layer */}
+        {isPhysicsActive && isDesktopStage && (
           <Suspense fallback={null}>
             <LazyPhysicsDebugOverlay
               ref={debugOverlayRef}

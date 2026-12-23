@@ -38,6 +38,7 @@ export const MotionPlate = memo(function MotionPlate({
       <button
         type="button"
         onPointerEnter={prefetchPhysics}
+        onTouchStart={prefetchPhysics}
         onFocus={prefetchPhysics}
         onClick={onTrigger}
         aria-pressed={isAnimating}
