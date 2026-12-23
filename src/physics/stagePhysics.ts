@@ -60,6 +60,7 @@ interface InternalBody {
   flyStartY: number;
   flyStartAngle: number;
   flyDelay: number;
+  snapshot: BodySnapshot;
 }
 
 const PPM = 80; // Pixels per physics meter
@@ -83,7 +84,15 @@ export class StagePhysicsEngine {
   private world: planck.World | null = null;
   private floorBody: planck.Body | null = null;
   private items: InternalBody[] = [];
+  private snapshotsOut: BodySnapshot[] = [];
   private impulses: ImpulseEvent[] = [];
+  private frameOut: PhysicsFrame = {
+    phase: 'rest',
+    elapsed: 0,
+    floorOn: true,
+    bodies: [],
+    impulses: [],
+  };
   private phase: PhysicsPhase = 'rest';
   private elapsed = 0;
   private accumulator = 0;
@@ -119,6 +128,7 @@ export class StagePhysicsEngine {
     this.world = null;
     this.floorBody = null;
     this.items = [];
+    this.snapshotsOut = [];
     this.impulses = [];
   }
 
@@ -170,7 +180,7 @@ export class StagePhysicsEngine {
       this.impulses.push({
         x: pt.x * PPM,
         y: pt.y * PPM,
-        magnitude: Number((normalImpulse * 3.8).toFixed(1)),
+        magnitude: Math.round(normalImpulse * 38) / 10,
         age: 0,
       });
       if (this.impulses.length > 18) this.impulses.shift();
@@ -200,27 +210,47 @@ export class StagePhysicsEngine {
       body.setLinearVelocity(planck.Vec2(spreadX, kickY));
       body.setAngularVelocity(spin);
 
+      const restX = p.x + p.width / 2;
+      const restY = p.y + p.height / 2;
+
       return {
         id: p.id,
         label: p.label,
-        restX: p.x + p.width / 2,
-        restY: p.y + p.height / 2,
+        restX,
+        restY,
         width: p.width,
         height: p.height,
         body,
-        flyStartX: p.x + p.width / 2,
+        flyStartX: restX,
         flyStartY: this.stageHeight + p.height + 180,
         flyStartAngle: (idx % 2 === 0 ? -1 : 1) * 0.18,
         flyDelay: idx * FLYIN_STAGGER,
+        snapshot: {
+          id: p.id,
+          label: p.label,
+          restX,
+          restY,
+          width: p.width,
+          height: p.height,
+          x: restX,
+          y: restY,
+          angle: 0,
+          vx: 0,
+          vy: 0,
+          speedPx: 0,
+          state: 'free',
+          flyProgress: 0,
+        },
       };
     });
+    this.snapshotsOut = this.items.map((item) => item.snapshot);
 
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number) => {
-    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
+    const rawDt = Math.min(0.05, Math.max(0.001, Math.max(0, now - this.lastTs) / 1000));
     this.lastTs = now;
     this.elapsed += rawDt;
 
@@ -293,7 +323,10 @@ export class StagePhysicsEngine {
   };
 
   private emitLiveFrame(): void {
-    const snapshots: BodySnapshot[] = this.items.map((item) => {
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      const snap = item.snapshot;
+
       if (this.phase === 'burst' || this.phase === 'drop') {
         const pos = item.body.getPosition();
         const vel = item.body.getLinearVelocity();
@@ -302,42 +335,27 @@ export class StagePhysicsEngine {
         const vx = vel.x * PPM;
         const vy = vel.y * PPM;
 
-        const isOut = y - item.height / 2 > this.stageHeight + 30;
-        return {
-          id: item.id,
-          label: item.label,
-          restX: item.restX,
-          restY: item.restY,
-          width: item.width,
-          height: item.height,
-          x,
-          y,
-          angle: item.body.getAngle(),
-          vx,
-          vy,
-          speedPx: Math.round(Math.hypot(vx, vy)),
-          state: isOut ? 'out' : 'free',
-          flyProgress: 0,
-        };
+        snap.x = x;
+        snap.y = y;
+        snap.angle = item.body.getAngle();
+        snap.vx = vx;
+        snap.vy = vy;
+        snap.speedPx = Math.round(Math.hypot(vx, vy));
+        snap.state = y - item.height / 2 > this.stageHeight + 30 ? 'out' : 'free';
+        snap.flyProgress = 0;
+        continue;
       }
 
       if (this.phase === 'empty') {
-        return {
-          id: item.id,
-          label: item.label,
-          restX: item.restX,
-          restY: item.restY,
-          width: item.width,
-          height: item.height,
-          x: item.restX,
-          y: this.stageHeight + item.height + 240,
-          angle: 0,
-          vx: 0,
-          vy: 0,
-          speedPx: 0,
-          state: 'out',
-          flyProgress: 0,
-        };
+        snap.x = item.restX;
+        snap.y = this.stageHeight + item.height + 240;
+        snap.angle = 0;
+        snap.vx = 0;
+        snap.vy = 0;
+        snap.speedPx = 0;
+        snap.state = 'out';
+        snap.flyProgress = 0;
+        continue;
       }
 
       // Fly-in with exact Ease out power 4.0 · 700ms
@@ -349,60 +367,47 @@ export class StagePhysicsEngine {
       const angle = item.flyStartAngle * (1 - eased);
 
       // Analytical derivative of 1 - (1 - t)^4 is 4*(1 - t)^3
-      const deriv = localT > 0 && localT < 1 ? 4 * Math.pow(1 - clampedT, 3) / FLYIN_DURATION : 0;
+      const deriv = localT > 0 && localT < 1 ? (4 * Math.pow(1 - clampedT, 3)) / FLYIN_DURATION : 0;
       const vy = (item.restY - item.flyStartY) * deriv;
       const vx = (item.restX - item.flyStartX) * deriv;
-      const speedPx = Math.round(Math.hypot(vx, vy));
 
-      return {
-        id: item.id,
-        label: item.label,
-        restX: item.restX,
-        restY: item.restY,
-        width: item.width,
-        height: item.height,
-        x,
-        y,
-        angle,
-        vx,
-        vy,
-        speedPx,
-        state: clampedT >= 1 ? 'locked' : clampedT <= 0 ? 'out' : 'flying',
-        flyProgress: clampedT,
-      };
-    });
+      snap.x = x;
+      snap.y = y;
+      snap.angle = angle;
+      snap.vx = vx;
+      snap.vy = vy;
+      snap.speedPx = Math.round(Math.hypot(vx, vy));
+      snap.state = clampedT >= 1 ? 'locked' : clampedT <= 0 ? 'out' : 'flying';
+      snap.flyProgress = clampedT;
+    }
 
-    this.onFrame({
-      phase: this.phase,
-      elapsed: this.elapsed,
-      floorOn: this.floorBody !== null,
-      bodies: snapshots,
-      impulses: this.impulses,
-    });
+    this.frameOut.phase = this.phase;
+    this.frameOut.elapsed = this.elapsed;
+    this.frameOut.floorOn = this.floorBody !== null;
+    this.frameOut.bodies = this.snapshotsOut;
+    this.frameOut.impulses = this.impulses;
+    this.onFrame(this.frameOut);
   }
 
   private emitRestFrame(): void {
-    this.onFrame({
-      phase: 'rest',
-      elapsed: this.elapsed,
-      floorOn: true,
-      bodies: this.items.map((item) => ({
-        id: item.id,
-        label: item.label,
-        restX: item.restX,
-        restY: item.restY,
-        width: item.width,
-        height: item.height,
-        x: item.restX,
-        y: item.restY,
-        angle: 0,
-        vx: 0,
-        vy: 0,
-        speedPx: 0,
-        state: 'locked',
-        flyProgress: 1,
-      })),
-      impulses: [],
-    });
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      const snap = item.snapshot;
+      snap.x = item.restX;
+      snap.y = item.restY;
+      snap.angle = 0;
+      snap.vx = 0;
+      snap.vy = 0;
+      snap.speedPx = 0;
+      snap.state = 'locked';
+      snap.flyProgress = 1;
+    }
+
+    this.frameOut.phase = 'rest';
+    this.frameOut.elapsed = this.elapsed;
+    this.frameOut.floorOn = true;
+    this.frameOut.bodies = this.snapshotsOut;
+    this.frameOut.impulses = [];
+    this.onFrame(this.frameOut);
   }
 }

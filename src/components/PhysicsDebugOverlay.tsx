@@ -1,4 +1,11 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from 'react';
 import type { PhysicsFrame } from '../physics/stagePhysics';
 import type { ThemeMode } from '../types/run';
 
@@ -13,17 +20,80 @@ interface PhysicsDebugOverlayProps {
   visible?: boolean;
 }
 
+interface OverlayPalette {
+  irisSolid: string;
+  irisRgb: string;
+  danger: string;
+  dangerRgb: string;
+  gridStroke: string;
+  lockedStroke: string;
+  freeStroke: string;
+  lockedFill: string;
+  freeFill: string;
+  floorOffStroke: string;
+}
+
+function resolvePalette(theme: ThemeMode): OverlayPalette {
+  const isDark = theme === 'dark';
+  let irisSolid = isDark ? '#7c85f2' : '#525bce';
+  let irisRgb = isDark ? '124, 133, 242' : '82, 91, 206';
+  let danger = isDark ? '#fb7185' : '#e11d48';
+  let dangerRgb = isDark ? '251, 113, 133' : '225, 29, 72';
+
+  if (typeof document !== 'undefined') {
+    const css = getComputedStyle(document.documentElement);
+    irisSolid = css.getPropertyValue('--iris').trim() || irisSolid;
+    irisRgb = css.getPropertyValue('--iris-rgb').trim() || irisRgb;
+    danger = css.getPropertyValue('--danger').trim() || danger;
+    dangerRgb = css.getPropertyValue('--danger-rgb').trim() || dangerRgb;
+  }
+
+  return {
+    irisSolid,
+    irisRgb,
+    danger,
+    dangerRgb,
+    gridStroke: `rgba(${irisRgb}, ${isDark ? 0.16 : 0.12})`,
+    lockedStroke: `rgba(${irisRgb}, 0.85)`,
+    freeStroke: `rgba(${irisRgb}, 0.36)`,
+    lockedFill: `rgba(${irisRgb}, 0.08)`,
+    freeFill: `rgba(${irisRgb}, 0.14)`,
+    floorOffStroke: `rgba(${dangerRgb}, 0.65)`,
+  };
+}
+
 /**
- * Live 2D Box2D wireframe & collision impulse overlay shown during CLICK · MOTION
- * burst/drop phases and cleanly hidden during fly-in restore.
- * Imperatively updated via ref so 120Hz physics triggers zero React re-renders.
+ * Live 2D Box2D wireframe & collision impulse overlay shown on desktop (>= 1100px)
+ * during CLICK · MOTION burst/drop phases and cleanly hidden during fly-in restore.
+ * Imperatively updated via ref so 120Hz physics triggers zero React re-renders and
+ * zero per-frame getComputedStyle recalculations.
  */
 export const PhysicsDebugOverlay = forwardRef<
   PhysicsDebugOverlayHandle,
   PhysicsDebugOverlayProps
 >(function PhysicsDebugOverlay({ width, height, theme, visible = true }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const lastFrameRef = useRef<PhysicsFrame | null>(null);
+  const paletteRef = useRef<OverlayPalette>(resolvePalette(theme));
+
+  useEffect(() => {
+    paletteRef.current = resolvePalette(theme);
+  }, [theme]);
+
+  const gridPath = useMemo(() => {
+    if (typeof Path2D === 'undefined' || width <= 0 || height <= 0) return null;
+    const p = new Path2D();
+    for (let x = 0; x <= width; x += 28) {
+      p.moveTo(x + 0.5, 0);
+      p.lineTo(x + 0.5, height);
+    }
+    for (let y = 0; y <= height; y += 28) {
+      p.moveTo(0, y + 0.5);
+      p.lineTo(width, y + 0.5);
+    }
+    return p;
+  }, [width, height]);
 
   const paint = useCallback(
     (frame: PhysicsFrame | null) => {
@@ -37,44 +107,44 @@ export const PhysicsDebugOverlay = forwardRef<
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
+        ctxRef.current = null;
       }
 
-      const ctx = canvas.getContext('2d');
+      let ctx = ctxRef.current;
+      if (!ctx) {
+        ctx = canvas.getContext('2d');
+        ctxRef.current = ctx;
+      }
       if (!ctx) return;
-
-      const isDark = theme === 'dark';
-      const css = getComputedStyle(document.documentElement);
-      const irisSolid =
-        css.getPropertyValue('--iris').trim() || (isDark ? '#7c85f2' : '#525bce');
-      const irisRgb =
-        css.getPropertyValue('--iris-rgb').trim() || (isDark ? '124, 133, 242' : '82, 91, 206');
-      const danger =
-        css.getPropertyValue('--danger').trim() || (isDark ? '#fb7185' : '#e11d48');
-      const dangerRgb =
-        css.getPropertyValue('--danger-rgb').trim() || (isDark ? '251, 113, 133' : '225, 29, 72');
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle 28px engineering graph paper grid
-      ctx.strokeStyle = `rgba(${irisRgb}, ${isDark ? 0.16 : 0.12})`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = 0; x <= width; x += 28) {
-        ctx.moveTo(x + 0.5, 0);
-        ctx.lineTo(x + 0.5, height);
-      }
-      for (let y = 0; y <= height; y += 28) {
-        ctx.moveTo(0, y + 0.5);
-        ctx.lineTo(width, y + 0.5);
-      }
-      ctx.stroke();
-
       if (!frame) return;
+
+      const pal = paletteRef.current;
+
+      // Subtle 28px engineering graph paper grid (cached Path2D)
+      ctx.strokeStyle = pal.gridStroke;
+      ctx.lineWidth = 1;
+      if (gridPath) {
+        ctx.stroke(gridPath);
+      } else {
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 28) {
+          ctx.moveTo(x + 0.5, 0);
+          ctx.lineTo(x + 0.5, height);
+        }
+        for (let y = 0; y <= height; y += 28) {
+          ctx.moveTo(0, y + 0.5);
+          ctx.lineTo(width, y + 0.5);
+        }
+        ctx.stroke();
+      }
 
       // Floor status line at bottom of arena
       ctx.save();
-      ctx.strokeStyle = frame.floorOn ? irisSolid : `rgba(${dangerRgb}, 0.65)`;
+      ctx.strokeStyle = frame.floorOn ? pal.irisSolid : pal.floorOffStroke;
       ctx.lineWidth = 2;
       if (!frame.floorOn) ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -84,12 +154,10 @@ export const PhysicsDebugOverlay = forwardRef<
       ctx.restore();
 
       // Draw target dashed slots & live rotated rigid bodies + velocity vectors
-      for (const b of frame.bodies) {
+      for (let i = 0; i < frame.bodies.length; i++) {
+        const b = frame.bodies[i];
         ctx.save();
-        ctx.strokeStyle =
-          b.state === 'locked'
-            ? `rgba(${irisRgb}, 0.85)`
-            : `rgba(${irisRgb}, 0.36)`;
+        ctx.strokeStyle = b.state === 'locked' ? pal.lockedStroke : pal.freeStroke;
         ctx.lineWidth = b.state === 'locked' ? 1.5 : 1;
         if (b.state !== 'locked') ctx.setLineDash([4, 4]);
         ctx.strokeRect(
@@ -105,11 +173,8 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.save();
         ctx.translate(b.x, b.y);
         ctx.rotate(b.angle);
-        ctx.fillStyle =
-          b.state === 'locked'
-            ? `rgba(${irisRgb}, 0.08)`
-            : `rgba(${irisRgb}, 0.14)`;
-        ctx.strokeStyle = irisSolid;
+        ctx.fillStyle = b.state === 'locked' ? pal.lockedFill : pal.freeFill;
+        ctx.strokeStyle = pal.irisSolid;
         ctx.lineWidth = 1.5;
         ctx.fillRect(-b.width / 2, -b.height / 2, b.width, b.height);
         ctx.strokeRect(-b.width / 2, -b.height / 2, b.width, b.height);
@@ -121,7 +186,7 @@ export const PhysicsDebugOverlay = forwardRef<
         ctx.lineTo(0, 6);
         ctx.stroke();
 
-        ctx.fillStyle = irisSolid;
+        ctx.fillStyle = pal.irisSolid;
         ctx.font = '600 11px "DINish", monospace';
         ctx.fillText(
           `${b.label.toUpperCase()} · ${b.speedPx} px/s`,
@@ -135,13 +200,13 @@ export const PhysicsDebugOverlay = forwardRef<
           const ex = b.x + b.vx * scale;
           const ey = b.y + b.vy * scale;
           ctx.save();
-          ctx.strokeStyle = danger;
+          ctx.strokeStyle = pal.danger;
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(b.x, b.y);
           ctx.lineTo(ex, ey);
           ctx.stroke();
-          ctx.fillStyle = danger;
+          ctx.fillStyle = pal.danger;
           ctx.beginPath();
           ctx.arc(ex, ey, 3, 0, Math.PI * 2);
           ctx.fill();
@@ -149,30 +214,34 @@ export const PhysicsDebugOverlay = forwardRef<
         }
       }
 
-      for (const imp of frame.impulses) {
+      for (let i = 0; i < frame.impulses.length; i++) {
+        const imp = frame.impulses[i];
         const alpha = Math.max(0, 1 - imp.age / 0.55);
         const radius = 8 + Math.min(26, imp.magnitude * 0.45) + imp.age * 24;
-        const impRgb = dangerRgb;
+        const alphaCss = alpha.toFixed(2);
         ctx.save();
-        ctx.strokeStyle = `rgba(${impRgb}, ${alpha.toFixed(2)})`;
+        ctx.strokeStyle = `rgba(${pal.dangerRgb}, ${alphaCss})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(imp.x, imp.y, radius, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = `rgba(${impRgb}, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(${pal.dangerRgb}, ${alphaCss})`;
         ctx.font = '600 11px "DINish", monospace';
         ctx.fillText(`${imp.magnitude} N·s`, imp.x + 8, imp.y - 6);
         ctx.restore();
       }
     },
-    [width, height, theme]
+    [width, height, gridPath]
   );
 
   useImperativeHandle(ref, () => ({ drawFrame: paint }), [paint]);
 
   useEffect(() => {
-    paint(lastFrameRef.current);
-  }, [paint]);
+    paletteRef.current = resolvePalette(theme);
+    if (lastFrameRef.current) {
+      paint(lastFrameRef.current);
+    }
+  }, [theme, paint]);
 
   return (
     <div
