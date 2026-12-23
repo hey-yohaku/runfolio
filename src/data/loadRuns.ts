@@ -1,4 +1,10 @@
-import type { LatLngPoint, RunActivity, RunsDataset } from '../types/run';
+import type {
+  LatLngPoint,
+  RunActivity,
+  RunSplit,
+  RunTelemetryDetail,
+  RunsDataset,
+} from '../types/run';
 
 interface GarminActivityRecord {
   id: string;
@@ -122,7 +128,16 @@ async function fetchRunsDataset(): Promise<RunsDataset> {
   if (import.meta.env.DEV) {
     console.warn('[data] 未加载到跑步数据，开发环境回退到本地示例数据');
     const { createMockDataset } = await import('./mockRuns');
-    return createMockDataset();
+    const mockDataset = createMockDataset();
+    for (let i = 0; i < mockDataset.runs.length; i++) {
+      const r = mockDataset.runs[i];
+      resolvedTelemetry.set(r.id, {
+        route: r.gpsPoints,
+        splits: r.splits ?? [],
+        hrZones: r.hrZones ?? [],
+      });
+    }
+    return mockDataset;
   }
   throw new Error('无法加载跑步数据');
 }
@@ -142,18 +157,84 @@ export function loadRunsDataset(): Promise<RunsDataset> {
   return datasetPromise;
 }
 
-const routePromises = new Map<string, Promise<LatLngPoint[]>>();
+const EMPTY_TELEMETRY: RunTelemetryDetail = {
+  route: EMPTY_GPS_POINTS,
+  splits: [],
+  hrZones: [],
+};
 
-/** Lazily loads the full GPS polyline for one activity (cached, never rejects). */
-export function loadRunRoute(id: string): Promise<LatLngPoint[]> {
-  const cached = routePromises.get(id);
+const telemetryPromises = new Map<string, Promise<RunTelemetryDetail>>();
+const resolvedTelemetry = new Map<string, RunTelemetryDetail>();
+
+function parseTelemetryPayload(raw: unknown): RunTelemetryDetail {
+  if (Array.isArray(raw)) {
+    return {
+      route: raw as LatLngPoint[],
+      splits: [],
+      hrZones: [],
+    };
+  }
+  if (!raw || typeof raw !== 'object') return EMPTY_TELEMETRY;
+  const obj = raw as {
+    route?: unknown;
+    splits?: unknown;
+    hrZones?: unknown;
+  };
+  const route = Array.isArray(obj.route) ? (obj.route as LatLngPoint[]) : EMPTY_GPS_POINTS;
+  const splits: RunSplit[] = [];
+  if (Array.isArray(obj.splits)) {
+    for (let i = 0; i < obj.splits.length; i++) {
+      const s = obj.splits[i] as Partial<RunSplit> | number | null;
+      if (typeof s === 'number') {
+        if (Number.isFinite(s) && s > 0) {
+          splits.push({ km: i + 1, paceSec: Math.round(s), hr: 0, elevM: 0 });
+        }
+        continue;
+      }
+      if (!s || typeof s !== 'object') continue;
+      const paceSec = Math.round(Number(s.paceSec) || 0);
+      if (paceSec <= 0) continue;
+      splits.push({
+        km: Math.max(1, Math.round(Number(s.km) || i + 1)),
+        paceSec,
+        hr: Math.max(0, Math.round(Number(s.hr) || 0)),
+        elevM: Math.round(Number(s.elevM) || 0),
+      });
+    }
+  }
+  const hrZones = Array.isArray(obj.hrZones)
+    ? obj.hrZones.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)))
+    : [];
+  return { route, splits, hrZones };
+}
+
+/** Returns synchronously cached per-run telemetry if already loaded. */
+export function getCachedRunTelemetry(id: string): RunTelemetryDetail | undefined {
+  return resolvedTelemetry.get(id);
+}
+
+/** Lazily loads full GPS polyline + per-km splits + 5-zone HR distribution (cached, never rejects). */
+export function loadRunTelemetry(id: string): Promise<RunTelemetryDetail> {
+  if (!id) return Promise.resolve(EMPTY_TELEMETRY);
+  const hit = resolvedTelemetry.get(id);
+  if (hit) return Promise.resolve(hit);
+  const cached = telemetryPromises.get(id);
   if (cached) return cached;
-  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json`)
-    .then((res) => (res.ok ? res.json() : []))
-    .then((raw) => (Array.isArray(raw) ? (raw as LatLngPoint[]) : []))
-    .catch(() => [] as LatLngPoint[]);
-  routePromises.set(id, pending);
+  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json?v=2`)
+    .then((res) => (res.ok ? res.json() : EMPTY_TELEMETRY))
+    .then((raw) => {
+      const parsed = parseTelemetryPayload(raw);
+      resolvedTelemetry.set(id, parsed);
+      return parsed;
+    })
+    .catch(() => EMPTY_TELEMETRY);
+  telemetryPromises.set(id, pending);
   return pending;
+}
+
+/** Lazily loads the full GPS polyline for one activity (shares single fetch with loadRunTelemetry). */
+export function loadRunRoute(id: string): Promise<LatLngPoint[]> {
+  return loadRunTelemetry(id).then((detail) => detail.route);
 }
 
 let thumbsPromise: Promise<Record<string, LatLngPoint[]>> | null = null;

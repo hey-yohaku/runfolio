@@ -83,6 +83,7 @@ interface MotionBentoStageProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
+  onOpenRunDetail?: (run: RunActivity) => void;
   onPrefetchRun?: (runId: string) => void;
 }
 
@@ -110,6 +111,7 @@ export function MotionBentoStage({
   theme,
   onToggleTheme,
   onSelectRecentRun,
+  onOpenRunDetail,
   onPrefetchRun,
 }: MotionBentoStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -780,6 +782,7 @@ export function MotionBentoStage({
           stats={stats}
           recentRuns={recentRuns}
           onSelectRecentRun={onSelectRecentRun}
+          onOpenRunDetail={onOpenRunDetail}
           onPrefetchRun={onPrefetchRun}
           scrollToArchive={scrollToArchive}
           displayRunType={displayRunType}

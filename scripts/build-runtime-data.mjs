@@ -3,7 +3,7 @@
  * 生成前端运行时数据（拆分为三份，避免首屏一次下载全部 GPS 轨迹）：
  *   1. public/data/activities.slim.json —— 活动索引（无轨迹，~145KB）
  *   2. public/data/thumbs.json          —— 列表缩略轨迹（Douglas-Peucker 保形抽稀到 ≤48 点，4 位小数，空闲时预取）
- *   3. public/data/routes/<id>.json     —— 单条活动的完整轨迹（按需加载，~1KB/条）
+ *   3. public/data/routes/<id>.json     —— 单条活动的按需遥测详情（完整轨迹 route + 逐公里 splits + 心率区间 hrZones）
  * 原始 data/activities.json 保持不变，供同步脚本增量合并使用。
  */
 import fs from 'node:fs'
@@ -148,18 +148,58 @@ export function buildSlimActivities(input) {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
 }
 
+function normalizeDetailSplits(splits) {
+  if (!Array.isArray(splits)) return []
+  const out = []
+  for (let i = 0; i < splits.length; i += 1) {
+    const s = splits[i]
+    if (typeof s === 'number') {
+      if (Number.isFinite(s) && s > 0) {
+        out.push({ km: i + 1, paceSec: Math.round(s), hr: 0, elevM: 0 })
+      }
+      continue
+    }
+    if (!s || typeof s !== 'object') continue
+    const paceSec = Math.round(Number(s.paceSec) || 0)
+    if (paceSec <= 0) continue
+    out.push({
+      km: Math.max(1, Math.round(Number(s.km) || i + 1)),
+      paceSec,
+      hr: Math.max(0, Math.round(Number(s.hr) || 0)),
+      elevM: Math.round(Number(s.elevM) || 0),
+    })
+  }
+  return out
+}
+
+function normalizeHrZones(zones) {
+  if (!Array.isArray(zones) || zones.length === 0) return []
+  return zones.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)))
+}
+
 export function buildRouteFiles(input) {
   const routes = new Map()
+  const details = new Map()
   const thumbs = {}
-  if (!Array.isArray(input)) return { routes, thumbs }
+  if (!Array.isArray(input)) return { routes, details, thumbs }
   for (const a of input) {
     if (!a || !(Number(a.distanceKm) > 0)) continue
     const route = Array.isArray(a.route) ? a.route.map(([lat, lng]) => [round4(lat), round4(lng)]) : []
-    if (route.length < 2) continue
-    routes.set(a.id, route)
-    thumbs[a.id] = downsampleRoute(a.route)
+    const splits = normalizeDetailSplits(a.splits)
+    const hrZones = normalizeHrZones(a.hrZones)
+    if (route.length >= 2) {
+      routes.set(a.id, route)
+      thumbs[a.id] = downsampleRoute(a.route)
+    }
+    if (route.length >= 2 || splits.length > 0 || hrZones.length > 0) {
+      details.set(a.id, {
+        route: route.length >= 2 ? route : [],
+        splits,
+        hrZones,
+      })
+    }
   }
-  return { routes, thumbs }
+  return { routes, details, thumbs }
 }
 
 const isMain =
@@ -181,17 +221,21 @@ if (isMain) {
     process.exit(0)
   }
   const slim = buildSlimActivities(raw)
-  const { routes, thumbs } = buildRouteFiles(raw)
+  const { details, thumbs } = buildRouteFiles(raw)
 
   fs.mkdirSync(OUT_DIR, { recursive: true })
   fs.writeFileSync(OUT, JSON.stringify(slim))
   fs.writeFileSync(OUT_THUMBS, JSON.stringify(thumbs))
 
-  // 清空旧轨迹文件，避免删除活动后残留
+  // 清空旧按需遥测文件，避免删除活动后残留
   fs.rmSync(OUT_ROUTES_DIR, { recursive: true, force: true })
   fs.mkdirSync(OUT_ROUTES_DIR, { recursive: true })
-  for (const [id, route] of routes) {
-    fs.writeFileSync(path.join(OUT_ROUTES_DIR, `${encodeURIComponent(id)}.json`), JSON.stringify(route))
+  let totalRouteBytes = 0
+  for (const [id, detail] of details) {
+    const filePath = path.join(OUT_ROUTES_DIR, `${encodeURIComponent(id)}.json`)
+    const json = JSON.stringify(detail)
+    fs.writeFileSync(filePath, json)
+    totalRouteBytes += Buffer.byteLength(json)
   }
 
   const kb = (p) => Math.round(fs.statSync(p).size / 1024)
@@ -200,6 +244,6 @@ if (isMain) {
   )
   console.log(`[data] list thumbs -> ${path.relative(ROOT, OUT_THUMBS)} (${kb(OUT_THUMBS)} KB)`)
   console.log(
-    `[data] per-run routes -> ${path.relative(ROOT, OUT_ROUTES_DIR)}/ (${routes.size} files, ${kb(OUT_ROUTES_DIR)} KB)`,
+    `[data] per-run telemetry -> ${path.relative(ROOT, OUT_ROUTES_DIR)}/ (${details.size} files, ${Math.round(totalRouteBytes / 1024)} KB total)`,
   )
 }

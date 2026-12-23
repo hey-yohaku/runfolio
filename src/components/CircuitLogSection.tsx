@@ -31,6 +31,8 @@ interface CircuitLogSectionProps {
   hasError?: boolean;
   onRetry?: () => void;
   isDemo?: boolean;
+  onSelectRun?: (run: RunActivity) => void;
+  onPrefetchRun?: (runId: string) => void;
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
@@ -135,7 +137,17 @@ const EMPTY_THUMB_LINE = (
   />
 );
 
-const ArchiveRunRow = memo(function ArchiveRunRow({ run }: { run: RunActivity }) {
+interface ArchiveRunRowProps {
+  run: RunActivity;
+  onSelectRun?: (run: RunActivity) => void;
+  onPrefetchRun?: (runId: string) => void;
+}
+
+const ArchiveRunRow = memo(function ArchiveRunRow({
+  run,
+  onSelectRun,
+  onPrefetchRun,
+}: ArchiveRunRowProps) {
   const svgPath = getCachedThumbPath(run.thumb ?? run.gpsPoints);
   const {
     dateDot,
@@ -148,10 +160,34 @@ const ArchiveRunRow = memo(function ArchiveRunRow({ run }: { run: RunActivity })
     durationLabel,
   } = getFormattedRowMeta(run);
 
+  const interactive = Boolean(onSelectRun);
+  const handlePrefetch = onPrefetchRun ? () => onPrefetchRun(run.id) : undefined;
+
   return (
     <div
       style={ROW_CONTAIN_STYLE}
-      className="transition-colors motion-reduce:transition-none hover:bg-[var(--surface-hover)]"
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? `查看 ${run.title} 详情` : undefined}
+      onClick={onSelectRun ? () => onSelectRun(run) : undefined}
+      onKeyDown={
+        onSelectRun
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSelectRun(run);
+              }
+            }
+          : undefined
+      }
+      onPointerEnter={handlePrefetch}
+      onTouchStart={handlePrefetch}
+      onFocus={handlePrefetch}
+      className={`transition-colors motion-reduce:transition-none hover:bg-[var(--surface-hover)] ${
+        interactive
+          ? 'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--iris)]'
+          : ''
+      }`}
     >
       {/* Desktop Row */}
       <div className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-4">
@@ -352,6 +388,8 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   hasError = false,
   onRetry,
   isDemo = false,
+  onSelectRun,
+  onPrefetchRun,
 }: CircuitLogSectionProps) {
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const [autoStream, setAutoStream] = useState(false);
@@ -700,7 +738,12 @@ export const CircuitLogSection = memo(function CircuitLogSection({
         ) : (
           <div className="divide-y rounded-b-[5px] overflow-hidden" style={{ borderColor: 'var(--line)' }}>
             {shown.map((run) => (
-              <ArchiveRunRow key={run.id} run={run} />
+              <ArchiveRunRow
+                key={run.id}
+                run={run}
+                onSelectRun={onSelectRun}
+                onPrefetchRun={onPrefetchRun}
+              />
             ))}
           </div>
         )}

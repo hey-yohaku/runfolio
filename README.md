@@ -12,7 +12,7 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 - **`HeroPlate`**（[`src/components/plates/HeroPlate.tsx`](src/components/plates/HeroPlate.tsx)）—— 内置浅色高调与深色低调双棚拍肖像（`hero-runner.jpg` / `hero-runner-dark.jpg`）随主题平滑叠化，配合双层遮罩光学渐进模糊（Progressive Blur）、实时本地时钟（[`LiveClock.tsx`](src/components/plates/LiveClock.tsx)）与累计总跑量主标题。
 - **`IdentityHighlightCard`**（[`src/components/IdentityHighlightCard.tsx`](src/components/IdentityHighlightCard.tsx)）—— 交互式个人名片卡，悬停、键盘聚焦或点按底部 4 枚图标时，实时高亮 `gavin@run.atgavin.com` 的对应切片，驱动纯 GPU 合成（`transform` + `clip-path`）的建筑感虚线括号精准滑动对齐，支持一键复制与外链访问。
-- **`RunTicketPlate`**（[`src/components/plates/RunTicketPlate.tsx`](src/components/plates/RunTicketPlate.tsx)）—— 单次跑步遥测票券，左侧以极简灰阶街道底图（[`RealStreetMap.tsx`](src/components/RealStreetMap.tsx)，Esri Light / Dark Gray Canvas + Leaflet）叠加渐进模糊展示距离、用时、心率、配速与爬升，右侧排布最近 5 次跑步日历切换器与档案跳转入口，两侧经 Periwinkle 虚线撕裂线与矢量 SVG V 型票口咬合联动。
+- **`RunTicketPlate`**（[`src/components/plates/RunTicketPlate.tsx`](src/components/plates/RunTicketPlate.tsx)）—— 单次跑步遥测票券，左侧以极简灰阶街道底图（[`RealStreetMap.tsx`](src/components/RealStreetMap.tsx)，Esri Light / Dark Gray Canvas + Leaflet）叠加渐进模糊展示距离、用时、心率、配速与爬升，右侧排布最近 5 次跑步日历切换器、档案跳转入口及可点击开启详情抽屉的活动摘要栏，两侧经 Periwinkle 虚线撕裂线与矢量 SVG V 型票口咬合联动。
 - **`MonthlyMileagePlate`**（[`src/components/plates/MonthlyMileagePlate.tsx`](src/components/plates/MonthlyMileagePlate.tsx)）—— 年度 12 个月跑量柱状图，柱体高度完全由 GPU `scaleY` 驱动，支持指针悬停、触控点选与完整键盘导航（`ArrowLeft` / `ArrowRight` / `Home` / `End`）。
 - **`MarathonPbPlate`**（[`src/components/plates/MarathonPbPlate.tsx`](src/components/plates/MarathonPbPlate.tsx)）—— 全马 PB 纪念票根，上下边缘饰以 SVG 条码齿纹与嵌套等高线底纹，按正北朝上投影真实全马赛道 GPS 轨迹及起终点标记，同屏呈现完赛净成绩、平均配速、比赛日期、举办城市与平均心率。
 - **`ClimbPlate`**（[`src/components/plates/ClimbPlate.tsx`](src/components/plates/ClimbPlate.tsx)）—— 汇总累计海拔爬升（`m`）与最长连续跑步天数，搭配动态棋盘格徽标（[`MotionMark.tsx`](src/components/MotionMark.tsx)）。
@@ -28,6 +28,15 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 - **桌面舞台与移动端 Viewport Blueprint Chamber 双模式**：桌面端（`≥ 1100px`）在 `1060×740` 舞台腔体内作 `1.0×` 刚体碰撞；移动端与平板端（`< 1100px`）自动切换为 **Viewport Blueprint Chamber**，将视口内板块平滑脱模缩放至 `0.66×`（手机 `< 640px`）或 `0.74×`（平板 `640–1099px`）投入实时视口腔体碰撞，并在归位阶段动态补偿滚动位移（`scrollDy`）精准落回文档原位。系统开启 `prefers-reduced-motion` 时自动切换为柔和透明度状态反馈。
 - **首屏 `0 KB` 物理体积**：`planck.js` 与 `PhysicsDebugOverlay` 均独立拆包并按需动态导入，首屏入口包物理引擎开销为 `0 KB`。
 
+### 单场跑步遥测详情抽屉（`ActivityDetailDrawer`）
+
+点击首屏 `RunTicketPlate` 当前活动摘要栏或底部 `CircuitLogSection` 任意跑步记录行，即可打开异步拆包的遥测详情抽屉（[`src/components/ActivityDetailDrawer.tsx`](src/components/ActivityDetailDrawer.tsx)，桌面与平板端为右侧滑出抽屉，手机端自适应为底部抽屉面板；指针移入、触控按下或焦点进入时静默预取代码分包与单场遥测数据）：
+
+- **可交互街道级 GPS 轨迹图**：按需复用 [`RealStreetMap`](src/components/RealStreetMap.tsx) 街道图层，支持自由缩放、拖拽浏览与起终点标记查看。
+- **逐公里分段配速（Splits）**：直观呈现每公里配速条形比例（自动高亮全场最快分段），同列标注逐公里平均心率（`bpm`）与海拔爬升（`+m`）。
+- **Garmin 五区间心率分布**：基于储备心率法（HRR）展示 Z1 恢复、Z2 有氧、Z3 节奏、Z4 阈值与 Z5 无氧五个区间的累计时长与占比色带。
+- **零依赖交互式 SVG 心率与爬升剖面图**：纯原生 SVG 绘制平滑三次样条心率曲线与海拔面积剖面，支持桌面悬停与移动端触控滑动逐公里检视读数。
+
 ### 自适应色彩体系与自托管字体排印
 
 - **Periwinkle Iris 明暗双主题**：中性灰阶底色同步自 [hey-yohaku/runner-log](https://github.com/hey-yohaku/runner-log)（浅色暖灰 `#f5f5f4` / 深色曜石黑 `#090a0c`），搭配满足 WCAG AA 对比度的 **Periwinkle Iris** 主题色（浅色 `#525bce` / 深色 `#7c85f2`）。
@@ -42,11 +51,11 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 1. `public/data/activities.slim.json` —— 轻量活动元数据索引（剥离全部 GPS 轨迹点，480+ 场跑步约 `145 KB`），在 `index.html` 中预加载以支撑首屏统计与列表瞬时就绪。
 2. `public/data/thumbs.json` —— 历史列表缩略轨迹，经墨卡托经度修正的 **Douglas-Peucker** 保形抽稀算法压缩至每条 `≤ 48` 点（4 位小数精度），在浏览器空闲阶段（`requestIdleCallback`）后台预取。
-3. `public/data/routes/<id>.json` —— 单场跑步完整 GPS 轨迹，仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停或选中的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
+3. `public/data/routes/<id>.json` —— 单场跑步按需遥测详情包（包含完整 GPS 轨迹 `route`、逐公里配速/心率/爬升分段 `splits` 与五区间心率时长 `hrZones`），仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停、聚焦或点选的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
 
 ### 480+ 场跑步历史档案（`CircuitLogSection`）
 
-- **多维筛选与排序**：[`src/components/CircuitLogSection.tsx`](src/components/CircuitLogSection.tsx) 支持按年份筛选，并支持按日期、距离、配速、用时、心率、步频、爬升多指标升/降序排列（缺失遥测项自动沉底）。
+- **多维筛选、排序与点击检视详情**：[`src/components/CircuitLogSection.tsx`](src/components/CircuitLogSection.tsx) 支持按年份筛选，并支持按日期、距离、配速、用时、心率、步频、爬升多指标升/降序排列（缺失遥测项自动沉底）；每行支持鼠标点击、触控与键盘（`Enter` / `Space`）开启 `ActivityDetailDrawer` 遥测详情，并在悬停或聚焦时提前预取单场遥测包。
 - **虚拟化绘制与 `WeakMap` 缓存**：列表行启用 CSS `content-visibility: auto`（`contain-intrinsic-size: auto 73px`），结合 `React.memo` 稳定对象引用复用，以及基于轨迹/记录引用标识的 `WeakMap` 双缓存（SVG 路径投影缓存与行文案格式化缓存），在切换排序与分页时保持 `O(1)` 复用开销。
 - **渐进流式加载**：首屏渲染前 24 条记录，首次点击「加载更多」后由 `IntersectionObserver` 配合 `startTransition` 按 40 条/批随滚动平滑追加。
 

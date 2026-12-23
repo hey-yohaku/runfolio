@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LatLngPoint, RunActivity, RunsDataset, ThemeMode } from './types/run';
-import { loadRunRoute, loadRunThumbs, loadRunsDataset } from './data/loadRuns';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  LatLngPoint,
+  RunActivity,
+  RunTelemetryDetail,
+  RunsDataset,
+  ThemeMode,
+} from './types/run';
+import {
+  getCachedRunTelemetry,
+  loadRunRoute,
+  loadRunTelemetry,
+  loadRunThumbs,
+  loadRunsDataset,
+} from './data/loadRuns';
 import {
   computeMarathonPb,
   computeSeasonStats,
@@ -10,6 +22,18 @@ import {
 } from './utils/storyInsights';
 import { MotionBentoStage } from './components/MotionBentoStage';
 import { CircuitLogSection } from './components/CircuitLogSection';
+
+let drawerModulePromise: Promise<typeof import('./components/ActivityDetailDrawer')> | null = null;
+function loadDrawerModule() {
+  if (!drawerModulePromise) {
+    drawerModulePromise = import('./components/ActivityDetailDrawer').catch((err) => {
+      drawerModulePromise = null;
+      throw err;
+    });
+  }
+  return drawerModulePromise;
+}
+const LazyActivityDetailDrawer = lazy(() => loadDrawerModule());
 
 const EMPTY_DATASET: RunsDataset = {
   version: 2,
@@ -70,8 +94,12 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [drawerEverOpened, setDrawerEverOpened] = useState(false);
   const [routesById, setRoutesById] = useState<Record<string, LatLngPoint[]>>({});
   const [thumbsById, setThumbsById] = useState<Record<string, LatLngPoint[]>>({});
+  const [telemetryById, setTelemetryById] = useState<Record<string, RunTelemetryDetail>>({});
+  const [telemetryLoadingId, setTelemetryLoadingId] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const inFlightRouteIdsRef = useRef<Set<string>>(new Set());
@@ -360,10 +388,51 @@ export function App() {
 
   const prefetchRunRoute = useCallback(
     (runId: string) => {
-      if (runId) requestRunRoutes([runId]);
+      if (!runId) return;
+      requestRunRoutes([runId]);
+      void loadDrawerModule().catch(() => {});
     },
     [requestRunRoutes]
   );
+
+  const handleOpenRunDetail = useCallback((run: RunActivity) => {
+    const targetId = run.id;
+    void loadDrawerModule().catch(() => {});
+    setDrawerEverOpened(true);
+    setSelectedRunId(targetId);
+
+    const cached = getCachedRunTelemetry(targetId);
+    if (cached) {
+      setTelemetryLoadingId((prev) => (prev === targetId ? null : prev));
+      setTelemetryById((prev) => (prev[targetId] === cached ? prev : { ...prev, [targetId]: cached }));
+      if (cached.route.length > 1) {
+        loadedRouteIdsRef.current.add(targetId);
+        setRoutesById((prev) =>
+          prev[targetId] === cached.route ? prev : { ...prev, [targetId]: cached.route }
+        );
+      }
+      return;
+    }
+
+    setTelemetryLoadingId(targetId);
+    void loadRunTelemetry(targetId).then((detail) => {
+      if (!mountedRef.current) return;
+      setTelemetryById((prev) => (prev[targetId] === detail ? prev : { ...prev, [targetId]: detail }));
+      setTelemetryLoadingId((prev) => (prev === targetId ? null : prev));
+      if (detail.route.length > 1) {
+        loadedRouteIdsRef.current.add(targetId);
+        setRoutesById((prev) =>
+          prev[targetId] === detail.route ? prev : { ...prev, [targetId]: detail.route }
+        );
+      } else {
+        emptyRouteIdsRef.current.add(targetId);
+      }
+    });
+  }, []);
+
+  const handleCloseRunDetail = useCallback(() => {
+    setSelectedRunId(null);
+  }, []);
 
   const handleYearChange = useCallback((nextYear: string) => {
     setSelectedYear(nextYear);
@@ -390,6 +459,22 @@ export function App() {
     setFocusedRunId(run.id);
   }, []);
 
+  const selectedRunRoute = selectedRunId ? routesById[selectedRunId] : undefined;
+  const selectedRun = useMemo(() => {
+    if (!selectedRunId) return null;
+    const base = runById.get(selectedRunId);
+    if (!base) return null;
+    return selectedRunRoute && selectedRunRoute.length > 1
+      ? { ...base, gpsPoints: selectedRunRoute }
+      : base;
+  }, [selectedRunId, runById, selectedRunRoute]);
+
+  const selectedTelemetry = selectedRunId
+    ? (telemetryById[selectedRunId] ?? getCachedRunTelemetry(selectedRunId) ?? null)
+    : null;
+  const isSelectedTelemetryLoading =
+    Boolean(selectedRunId) && telemetryLoadingId === selectedRunId && !selectedTelemetry;
+
   const hasInitialLoadError = loadError && dataset.runs.length === 0;
 
   return (
@@ -408,6 +493,7 @@ export function App() {
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSelectRecentRun={handleSelectRecentRun}
+          onOpenRunDetail={handleOpenRunDetail}
           onPrefetchRun={prefetchRunRoute}
         />
 
@@ -421,8 +507,22 @@ export function App() {
           hasError={hasInitialLoadError}
           onRetry={handleRetryLoad}
           isDemo={dataset.source === 'mock'}
+          onSelectRun={handleOpenRunDetail}
+          onPrefetchRun={prefetchRunRoute}
         />
       </main>
+
+      {drawerEverOpened && (
+        <Suspense fallback={null}>
+          <LazyActivityDetailDrawer
+            run={selectedRun}
+            telemetry={selectedTelemetry}
+            isTelemetryLoading={isSelectedTelemetryLoading}
+            theme={theme}
+            onClose={handleCloseRunDetail}
+          />
+        </Suspense>
+      )}
 
       <footer className="w-full px-4 sm:px-6 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <div

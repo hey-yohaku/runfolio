@@ -18,6 +18,7 @@ interface RunTicketPlateProps {
   stats: SeasonStats;
   recentRuns: RunActivity[];
   onSelectRecentRun: (run: RunActivity) => void;
+  onOpenRunDetail?: (run: RunActivity) => void;
   onPrefetchRun?: (runId: string) => void;
   scrollToArchive: () => void;
   displayRunType: string;
@@ -34,6 +35,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
   stats,
   recentRuns,
   onSelectRecentRun,
+  onOpenRunDetail,
   onPrefetchRun,
   scrollToArchive,
   displayRunType,
@@ -254,46 +256,87 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                 </div>
 
                 {/* Bottom: Selected Run Title + Date + Type/City/Cadence */}
-                <div
-                  className="pt-3 border-t flex flex-col gap-1"
-                  style={{ borderColor: 'var(--line)' }}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span
-                      className="text-sm font-cjk font-bold truncate"
-                      style={{ color: 'var(--ink)' }}
+                {!isLoading && displayRun && onOpenRunDetail ? (
+                  <div className="pt-1.5 border-t" style={{ borderColor: 'var(--line)' }}>
+                    <button
+                      type="button"
+                      aria-label={`查看 ${displayRun.title} 遥测详情`}
+                      onPointerEnter={() => onPrefetchRun?.(displayRun.id)}
+                      onTouchStart={() => onPrefetchRun?.(displayRun.id)}
+                      onFocus={() => onPrefetchRun?.(displayRun.id)}
+                      onClick={() => onOpenRunDetail(displayRun)}
+                      className="group w-[calc(100%+12px)] -mx-1.5 -mb-1.5 px-1.5 py-1.5 rounded-[4px] border-0 bg-transparent text-left flex flex-col gap-1 cursor-pointer plate-hover-subtle transition-[scale,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--iris)]"
                     >
-                      {isLoading ? '—' : displayRun ? displayRun.title : '最近跑步'}
-                    </span>
-                    <span
-                      className="font-din text-xs shrink-0"
-                      style={{ color: 'var(--ink-muted)' }}
-                    >
-                      {!isLoading && displayRun ? displayRun.date.replace(/-/g, '.') : ''}
-                    </span>
-                  </div>
+                      <div className="flex items-baseline justify-between gap-2 w-full">
+                        <span className="text-sm font-cjk font-bold truncate text-[var(--ink)] transition-colors duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-[var(--iris)] motion-reduce:transition-none">
+                          {displayRun.title}
+                        </span>
+                        <span
+                          className="font-din text-xs shrink-0"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          {displayRun.date.replace(/-/g, '.')}
+                        </span>
+                      </div>
 
-                  <div
-                    className="flex items-center justify-between gap-2 text-xs"
-                    style={{ color: 'var(--ink-secondary)' }}
-                  >
-                    <span className="font-cjk truncate">
-                      {isLoading ? (
-                        '—'
-                      ) : (
-                        <>
+                      <div
+                        className="flex items-center justify-between gap-2 text-xs w-full"
+                        style={{ color: 'var(--ink-secondary)' }}
+                      >
+                        <span className="font-cjk truncate">
                           {displayRunType}
                           {displayRunCity ? ` · ${displayRunCity}` : ''}
-                        </>
-                      )}
-                    </span>
-                    <span className="font-din shrink-0" style={{ color: 'var(--ink-muted)' }}>
-                      {displayRun?.cadence ? `${displayRun.cadence} spm` : ''}
-                      {displayRun?.cadence && displayRun?.calories ? ' · ' : ''}
-                      {displayRun?.calories ? `${displayRun.calories} kcal` : ''}
-                    </span>
+                        </span>
+                        <span className="font-din shrink-0" style={{ color: 'var(--ink-muted)' }}>
+                          {displayRun.cadence ? `${displayRun.cadence} spm` : ''}
+                          {displayRun.cadence && displayRun.calories ? ' · ' : ''}
+                          {displayRun.calories ? `${displayRun.calories} kcal` : ''}
+                        </span>
+                      </div>
+                    </button>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    className="pt-3 border-t flex flex-col gap-1"
+                    style={{ borderColor: 'var(--line)' }}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span
+                        className="text-sm font-cjk font-bold truncate"
+                        style={{ color: 'var(--ink)' }}
+                      >
+                        {isLoading ? '—' : displayRun ? displayRun.title : '最近跑步'}
+                      </span>
+                      <span
+                        className="font-din text-xs shrink-0"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        {!isLoading && displayRun ? displayRun.date.replace(/-/g, '.') : ''}
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between gap-2 text-xs"
+                      style={{ color: 'var(--ink-secondary)' }}
+                    >
+                      <span className="font-cjk truncate">
+                        {isLoading ? (
+                          '—'
+                        ) : (
+                          <>
+                            {displayRunType}
+                            {displayRunCity ? ` · ${displayRunCity}` : ''}
+                          </>
+                        )}
+                      </span>
+                      <span className="font-din shrink-0" style={{ color: 'var(--ink-muted)' }}>
+                        {displayRun?.cadence ? `${displayRun.cadence} spm` : ''}
+                        {displayRun?.cadence && displayRun?.calories ? ' · ' : ''}
+                        {displayRun?.calories ? `${displayRun.calories} kcal` : ''}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

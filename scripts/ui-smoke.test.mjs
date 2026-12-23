@@ -62,12 +62,14 @@ test('CircuitLogSection 渲染记录、示例数据标识与排序按钮', async
       years: ['2026'],
       selectedYear: '2026',
       onYearChange: () => {},
+      onSelectRun: () => {},
       runs,
       isLoading: false,
       isDemo: true,
     })
   );
   assert.match(html, /晨跑间歇/);
+  assert.match(html, /aria-label="查看 晨跑间歇 详情"/);
   assert.match(html, /示例数据/);
   assert.match(html, /1<\/span> 条记录/);
   assert.match(html, /aria-label="按年份筛选活动"/);

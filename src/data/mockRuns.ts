@@ -1,4 +1,4 @@
-import type { LatLngPoint, RunActivity, RunsDataset } from '../types/run';
+import type { LatLngPoint, RunActivity, RunSplit, RunsDataset } from '../types/run';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -324,6 +324,76 @@ function buildPaceSplits(
   return splits;
 }
 
+function buildDetailedSplits(
+  paceSplits: number[],
+  avgPaceSec: number,
+  avgHr: number,
+  maxHr: number,
+  elevationGainM: number,
+  rand: () => number
+): RunSplit[] {
+  const count = paceSplits.length;
+  if (count === 0) return [];
+
+  const rawElev = paceSplits.map(() => 0.35 + rand() * 1.3);
+  const rawSum = rawElev.reduce((sum, v) => sum + v, 0) || 1;
+  const elevs =
+    elevationGainM > 0
+      ? rawElev.map((v) => Math.max(0, Math.round((v / rawSum) * elevationGainM)))
+      : rawElev.map(() => 0);
+
+  if (elevationGainM > 0) {
+    const diff = elevationGainM - elevs.reduce((sum, v) => sum + v, 0);
+    if (diff !== 0) {
+      let bestIdx = 0;
+      for (let i = 1; i < rawElev.length; i++) {
+        if (rawElev[i] > rawElev[bestIdx]) bestIdx = i;
+      }
+      elevs[bestIdx] = Math.max(0, elevs[bestIdx] + diff);
+    }
+  }
+
+  return paceSplits.map((paceSec, idx) => {
+    const progress = count > 1 ? idx / (count - 1) : 0.5;
+    const warmupAndDrift = idx === 0 ? -5 : Math.round((progress - 0.35) * 8);
+    const paceEffort = Math.round((avgPaceSec - paceSec) * 0.35);
+    const jitter = Math.round((rand() - 0.5) * 4);
+    const hr = Math.max(116, Math.min(maxHr, avgHr + warmupAndDrift + paceEffort + jitter));
+    return {
+      km: idx + 1,
+      paceSec,
+      hr,
+      elevM: elevs[idx],
+    };
+  });
+}
+
+function buildHrZones(
+  durationSec: number,
+  avgHr: number,
+  kind: RealCorridor['kind'],
+  rand: () => number
+): number[] {
+  if (durationSec <= 0) return [0, 0, 0, 0, 0];
+  let baseWeights: [number, number, number, number, number];
+  if (kind === 'interval') {
+    baseWeights = [0.09, 0.22, 0.21, 0.33, 0.15];
+  } else if (kind === 'tempo' || avgHr >= 162) {
+    baseWeights = [0.06, 0.22, 0.44, 0.25, 0.03];
+  } else if (kind === 'long') {
+    baseWeights = [0.12, 0.48, 0.3, 0.09, 0.01];
+  } else {
+    baseWeights = [0.34, 0.5, 0.13, 0.03, 0];
+  }
+
+  const jittered = baseWeights.map((w) =>
+    w > 0 ? Math.max(0.01, w * (0.86 + rand() * 0.28)) : 0
+  );
+  const weightSum = jittered.reduce((sum, v) => sum + v, 0) || 1;
+  const activeSec = Math.round(durationSec * (0.94 + rand() * 0.04));
+  return jittered.map((w) => Math.max(0, Math.round((w / weightSum) * activeSec)));
+}
+
 function generateYearRuns(
   year: number,
   endMonth: number,
@@ -480,6 +550,20 @@ function generateYearRuns(
       startMin
     ).padStart(2, '0')}:00+08:00`;
 
+    const maxHr = avgHr + 15 + Math.floor(rand() * 9);
+    const gpsPoints = sampleCorridor(corridor.waypoints, rand);
+    const elevationProfile = buildElevationProfile(distanceKm, elevationGainM, rand);
+    const paceSplits = buildPaceSplits(distanceKm, paceSecPerKm, corridor.kind, rand);
+    const splits = buildDetailedSplits(
+      paceSplits,
+      paceSecPerKm,
+      avgHr,
+      maxHr,
+      elevationGainM,
+      rand
+    );
+    const hrZones = buildHrZones(durationSec, avgHr, corridor.kind, rand);
+
     return {
       id: `${year}-${String(idx + 1).padStart(3, '0')}`,
       yearIndex: idx + 1,
@@ -491,14 +575,17 @@ function generateYearRuns(
       durationSec,
       paceSecPerKm,
       avgHr,
-      maxHr: avgHr + 15 + Math.floor(rand() * 9),
+      maxHr,
       elevationGainM,
       cadence: 175 + Math.round((rand() - 0.35) * 10),
       vo2Max: year === 2026 ? 55 + Math.floor((idx / Math.max(1, chosen.length)) * 3) : 54,
+      calories: Math.round(distanceKm * 63),
       location: corridor.location,
-      gpsPoints: sampleCorridor(corridor.waypoints, rand),
-      elevationProfile: buildElevationProfile(distanceKm, elevationGainM, rand),
-      paceSplits: buildPaceSplits(distanceKm, paceSecPerKm, corridor.kind, rand),
+      gpsPoints,
+      elevationProfile,
+      paceSplits,
+      splits,
+      hrZones,
       storyNote: note,
       weather: weathers[Math.floor(rand() * weathers.length)],
       device: 'Garmin Forerunner 965',

@@ -3,6 +3,19 @@ export type RunSource = 'mock' | 'garmin' | 'gpx' | 'strava';
 /** Real-world WGS-84 coordinate pair [latitude, longitude] */
 export type LatLngPoint = [number, number];
 
+export interface RunSplit {
+  km: number;
+  paceSec: number;
+  hr: number;
+  elevM: number;
+}
+
+export interface RunTelemetryDetail {
+  route: LatLngPoint[];
+  splits: RunSplit[];
+  hrZones: number[];
+}
+
 export interface RunActivity {
   id: string;
   /** Sequential index within the year */
@@ -47,6 +60,10 @@ export interface RunActivity {
   elevationProfile?: number[];
   /** Per-kilometer pace splits (seconds/km) */
   paceSplits?: number[];
+  /** Detailed per-kilometer splits (pace, heart rate, elevation gain) */
+  splits?: RunSplit[];
+  /** 5-zone heart rate reserve durations (seconds) */
+  hrZones?: number[];
   /** Short personal story caption */
   storyNote?: string;
   /** Weather tag if available */
