@@ -44,7 +44,11 @@ export const RealStreetMap = memo(function RealStreetMap({
 }: RealStreetMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const lightLayerRef = useRef<L.TileLayer | null>(null);
+  const darkLayerRef = useRef<L.TileLayer | null>(null);
+  const ensureLayerRef = useRef<((which: 'light' | 'dark', opacity: number) => void) | null>(null);
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const focusLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const activeBoundsRef = useRef<L.LatLngBounds | null>(null);
@@ -108,7 +112,9 @@ export const RealStreetMap = memo(function RealStreetMap({
     return () => {
       window.clearTimeout(timer);
       ro.disconnect();
-      tileLayerRef.current = null;
+      lightLayerRef.current = null;
+      darkLayerRef.current = null;
+      ensureLayerRef.current = null;
       activeBoundsRef.current = null;
       lastFittedKeyRef.current = '';
       map.remove();
@@ -119,49 +125,95 @@ export const RealStreetMap = memo(function RealStreetMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interactive, zoomVisible, attrVisible]);
 
-  // Swap tile layer cleanly when theme or mapStyle changes
+  // Both theme tile sets are kept alive in the same map: the active one paints immediately,
+  // the other is fetched in the background after the first load. Switching theme only flips
+  // opacity — zero network, instant dark/light switch even on slow mobile networks.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-      tileLayerRef.current = null;
-    }
-
-    const url =
-      mapStyle === 'minimal'
-        ? theme === 'dark'
-          ? ESRI_DARK_GRAY_URL
-          : ESRI_LIGHT_GRAY_URL
-        : OSM_TILE_URL;
-
     let cancelled = false;
-    let tileErrors = 0;
-    const layer = L.tileLayer(url, {
-      attribution: mapStyle === 'minimal' ? ESRI_ATTR : TILE_ATTR,
-      maxZoom: mapStyle === 'minimal' ? 16 : 19,
-    });
-    layer.on('tileerror', () => {
-      if (cancelled) return;
-      tileErrors += 1;
-      if (tileErrors >= 4) setTileOffline(true);
-    });
-    layer.on('tileload', () => {
-      if (!cancelled) setTileOffline(false);
-    });
-    layer.addTo(map);
-    tileLayerRef.current = layer;
+
+    const teardown = () => {
+      for (const layer of [lightLayerRef.current, darkLayerRef.current]) {
+        if (!layer) continue;
+        layer.off();
+        if (mapRef.current === map) map.removeLayer(layer);
+      }
+      lightLayerRef.current = null;
+      darkLayerRef.current = null;
+    };
+
+    teardown();
+
+    const createLayer = (which: 'light' | 'dark') => {
+      const url =
+        which === 'dark'
+          ? ESRI_DARK_GRAY_URL
+          : mapStyle === 'minimal'
+            ? ESRI_LIGHT_GRAY_URL
+            : OSM_TILE_URL;
+      let tileErrors = 0;
+      const layer = L.tileLayer(url, {
+        attribution: which === 'dark' || mapStyle === 'minimal' ? ESRI_ATTR : TILE_ATTR,
+        maxZoom: mapStyle === 'minimal' ? 16 : 19,
+        opacity: 0,
+      });
+      layer.on('tileerror', () => {
+        if (cancelled) return;
+        tileErrors += 1;
+        if (tileErrors >= 4) setTileOffline(true);
+      });
+      layer.on('tileload', () => {
+        if (!cancelled) setTileOffline(false);
+      });
+      layer.addTo(map);
+      return layer;
+    };
+
+    const ensure = (which: 'light' | 'dark', opacity: number) => {
+      if (which === 'dark' && mapStyle !== 'minimal') {
+        // OSM streets tiles are shared by both themes (CSS filter handles dark mode)
+        which = 'light';
+      }
+      const ref = which === 'dark' ? darkLayerRef : lightLayerRef;
+      let layer = ref.current;
+      if (!layer) {
+        layer = createLayer(which);
+        ref.current = layer;
+        // Warm the opposite theme's tiles once the visible set has finished loading
+        layer.once('load', () => {
+          if (cancelled || mapRef.current !== map) return;
+          const other: 'light' | 'dark' = which === 'dark' ? 'light' : 'dark';
+          if (mapStyle !== 'minimal' && other === 'dark') return;
+          ensure(other, themeRef.current === other ? 1 : 0);
+        });
+      }
+      layer.setOpacity(opacity);
+    };
+
+    ensureLayerRef.current = ensure;
+    ensure(themeRef.current === 'dark' ? 'dark' : 'light', 1);
 
     return () => {
       cancelled = true;
-      layer.off();
-      if (mapRef.current && tileLayerRef.current === layer) {
-        mapRef.current.removeLayer(layer);
-        tileLayerRef.current = null;
-      }
+      ensureLayerRef.current = null;
+      teardown();
     };
-  }, [theme, mapStyle]);
+  }, [mapStyle]);
+
+  // Theme switch = opacity flip between the two pre-warmed tile layers (no refetch)
+  useEffect(() => {
+    const ensure = ensureLayerRef.current;
+    if (!ensure) return;
+    if (theme === 'dark') {
+      ensure('dark', 1);
+      lightLayerRef.current?.setOpacity(0);
+    } else {
+      ensure('light', 1);
+      darkLayerRef.current?.setOpacity(0);
+    }
+  }, [theme]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -222,7 +274,7 @@ export const RealStreetMap = memo(function RealStreetMap({
         L.polyline(focusedRun.gpsPoints, {
           color: irisPrimary,
           weight: 8,
-          opacity: theme === 'dark' ? 0.22 : 0.14,
+          opacity: 0.18,
           lineJoin: 'round',
           lineCap: 'round',
           interactive: false,

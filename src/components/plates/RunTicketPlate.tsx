@@ -1,5 +1,9 @@
+import { lazy, Suspense } from 'react';
 import { Footprints, Heart, MoreHorizontal, Mountain } from 'lucide-react';
-import { RealStreetMap } from '../RealStreetMap';
+
+const RealStreetMap = lazy(() =>
+  import('../RealStreetMap').then((m) => ({ default: m.RealStreetMap }))
+);
 import { formatDistance, formatDurationClock, formatPace } from '../../utils/format';
 import type { RunActivity, ThemeMode } from '../../types/run';
 import type { SeasonStats } from '../../utils/storyInsights';
@@ -69,18 +73,28 @@ export function RunTicketPlate({
               {/* Left Half: Full-Bleed Architectural Street Map + Left-to-Right Progressive Blur + DINish Telemetry */}
               <div className="sm:col-span-6 relative isolate z-0 max-[639px]:h-[204px] sm:max-[1099px]:min-h-[176px]">
                 <div className="absolute inset-0 z-0 overflow-hidden">
-                  <RealStreetMap
-                    runs={mapRuns}
-                    focusedRun={displayRun}
-                    theme={theme}
-                    mapStyle="minimal"
-                    interactive={false}
-                    dragEnabled={false}
-                    showZoomControl={false}
-                    showAttribution={true}
-                    leftPaddingPx={isCompactViewport ? 116 : 136}
-                    bottomPaddingPx={22}
-                  />
+                  <Suspense
+                    fallback={
+                      <div
+                        className="w-full h-full"
+                        style={{ backgroundColor: 'var(--map-bg)' }}
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <RealStreetMap
+                      runs={mapRuns}
+                      focusedRun={displayRun}
+                      theme={theme}
+                      mapStyle="minimal"
+                      interactive={false}
+                      dragEnabled={false}
+                      showZoomControl={false}
+                      showAttribution={true}
+                      leftPaddingPx={isCompactViewport ? 116 : 136}
+                      bottomPaddingPx={22}
+                    />
+                  </Suspense>
                 </div>
 
                 {/* Horizontal Left-to-Right 5-Layer Progressive Blur over live street blocks */}
