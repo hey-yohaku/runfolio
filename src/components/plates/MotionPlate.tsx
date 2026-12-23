@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { MotionMark } from '../MotionMark';
 
 interface MotionPlateProps {
@@ -7,12 +8,10 @@ interface MotionPlateProps {
   onTrigger: () => void;
 }
 
-export function MotionPlate({ plateRef, isAnimating, prefetchPhysics, onTrigger }: MotionPlateProps) {
+export const MotionPlate = memo(function MotionPlate({ plateRef, isAnimating, prefetchPhysics, onTrigger }: MotionPlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--iris-plate)',
               color: 'var(--on-iris)',
@@ -29,10 +28,10 @@ export function MotionPlate({ plateRef, isAnimating, prefetchPhysics, onTrigger 
               className="w-full h-full min-h-[104px] flex flex-col items-center justify-center gap-2 cursor-pointer transition-[transform,opacity] duration-150 ease-[var(--ease-out)] hover:opacity-95 active:scale-[0.97]"
             >
               <MotionMark className="w-12 h-9" color="var(--on-iris)" animated={!isAnimating} />
-              <span className="font-din text-[11px] font-semibold tracking-wider uppercase text-white/95">
+              <span className="font-din text-[11px] font-semibold tracking-wider uppercase opacity-95" style={{ color: 'var(--on-iris)' }}>
                 {isAnimating ? 'SIMULATING' : 'CLICK · MOTION'}
               </span>
             </button>
           </div>
   );
-}
+});

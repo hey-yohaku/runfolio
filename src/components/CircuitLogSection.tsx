@@ -14,6 +14,7 @@ import {
 interface CircuitLogSectionProps {
   years: string[];
   selectedYear: string;
+  resetKey?: string;
   onYearChange: (year: string) => void;
   runs: RunActivity[];
   isLoading?: boolean;
@@ -50,6 +51,7 @@ function inferRunTypeLabel(run: RunActivity): string {
 export const CircuitLogSection = memo(function CircuitLogSection({
   years,
   selectedYear,
+  resetKey,
   onYearChange,
   runs,
   isLoading = false,
@@ -71,7 +73,17 @@ export const CircuitLogSection = memo(function CircuitLogSection({
 
   useEffect(() => {
     setVisibleCount(12);
-  }, [runs]);
+  }, [resetKey ?? selectedYear]);
+
+  // Focus the currently selected year option when opening the dropdown for smooth keyboard navigation
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const activeIdx = Math.max(0, yearOptions.indexOf(selectedYear));
+    const raf = window.requestAnimationFrame(() => {
+      optionRefs.current[activeIdx]?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [dropdownOpen, selectedYear, yearOptions]);
 
   useEffect(() => {
     if (!dropdownOpen) return;
@@ -151,7 +163,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   const routeSvgById = useMemo(() => {
     const map = new Map<string, string>();
     for (const run of shown) {
-      map.set(run.id, projectGpsToSvgPath(run.thumb ?? run.gpsPoints, 46, 32, 5).d);
+      map.set(run.id, projectGpsToSvgPath(run.thumb ?? run.gpsPoints, 46, 32, 3.5).d);
     }
     return map;
   }, [shown]);
@@ -226,7 +238,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
               aria-expanded={dropdownOpen}
               aria-label="按年份筛选活动"
               onClick={() => setDropdownOpen((open) => !open)}
-              className="w-full min-h-[32px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
+              className="w-full min-h-[36px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 backgroundColor: 'var(--surface-subtle)',
                 borderColor: dropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
@@ -271,7 +283,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                         setDropdownOpen(false);
                         triggerRef.current?.focus();
                       }}
-                      className={`w-full min-h-[28px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 ${
+                      className={`w-full min-h-[34px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 ${
                         active ? '' : 'hover:bg-[var(--surface-hover)]'
                       }`}
                       style={{
@@ -393,7 +405,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                               d={svgPath}
                               fill="none"
                               stroke={strokeColor}
-                              strokeWidth="2"
+                              strokeWidth="1.8"
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />
@@ -478,7 +490,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                             d={svgPath}
                             fill="none"
                             stroke={strokeColor}
-                            strokeWidth="2"
+                            strokeWidth="1.8"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                           />

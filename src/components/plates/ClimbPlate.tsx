@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { MotionMark } from '../MotionMark';
 import type { SeasonStats } from '../../utils/storyInsights';
 
@@ -8,12 +9,10 @@ interface ClimbPlateProps {
   stats: SeasonStats;
 }
 
-export function ClimbPlate({ plateRef, isAnimating, isLoading, stats }: ClimbPlateProps) {
+export const ClimbPlate = memo(function ClimbPlate({ plateRef, isAnimating, isLoading, stats }: ClimbPlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
@@ -40,13 +39,13 @@ export function ClimbPlate({ plateRef, isAnimating, isLoading, stats }: ClimbPla
             </div>
 
             <div
-              className="relative z-10 -mx-4 -mb-4 px-4 py-3.5 text-white"
-              style={{ backgroundColor: 'var(--climb-footer-bg)' }}
+              className="relative z-10 -mx-4 -mb-4 px-4 py-3.5"
+              style={{ backgroundColor: 'var(--climb-footer-bg)', color: 'var(--on-iris)' }}
             >
               <div className="font-din text-xl font-bold leading-none">
                 {isLoading ? '— m' : `${stats.totalElevationM.toLocaleString('en-US')} m`}
               </div>
-              <div className="text-[11px] font-cjk text-white/95 mt-1">
+              <div className="text-[11px] font-cjk opacity-95 mt-1">
                 {isLoading ? (
                   '累计爬升'
                 ) : (
@@ -58,4 +57,4 @@ export function ClimbPlate({ plateRef, isAnimating, isLoading, stats }: ClimbPla
             </div>
           </div>
   );
-}
+});

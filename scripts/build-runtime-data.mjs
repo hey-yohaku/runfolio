@@ -2,7 +2,7 @@
 /**
  * 生成前端运行时数据（拆分为三份，避免首屏一次下载全部 GPS 轨迹）：
  *   1. public/data/activities.slim.json —— 活动索引（无轨迹，~145KB）
- *   2. public/data/thumbs.json          —— 列表缩略轨迹（每条抽稀到 ≤10 点，3 位小数，~88KB，空闲时预取）
+ *   2. public/data/thumbs.json          —— 列表缩略轨迹（Douglas-Peucker 保形抽稀到 ≤48 点，4 位小数，空闲时预取）
  *   3. public/data/routes/<id>.json     —— 单条活动的完整轨迹（按需加载，~1KB/条）
  * 原始 data/activities.json 保持不变，供同步脚本增量合并使用。
  */
@@ -17,19 +17,103 @@ const OUT = path.join(OUT_DIR, 'activities.slim.json')
 const OUT_THUMBS = path.join(OUT_DIR, 'thumbs.json')
 const OUT_ROUTES_DIR = path.join(OUT_DIR, 'routes')
 
-const THUMB_POINTS = 10
+const THUMB_POINTS = 48
 
 const round4 = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 1e4) / 1e4 : 0)
-const round3 = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 1e3) / 1e3 : 0)
 
-/** 均匀抽稀到 ≤count 个点（保留首尾），供 46×32 列表缩略轨迹使用 */
+function dpKeepCount(pts, epsSq) {
+  const n = pts.length
+  const keep = new Uint8Array(n)
+  keep[0] = 1
+  keep[n - 1] = 1
+  const stack = [[0, n - 1]]
+  let kept = 2
+  while (stack.length > 0) {
+    const [s, e] = stack.pop()
+    if (e - s <= 1) continue
+    const ax = pts[s][0]
+    const ay = pts[s][1]
+    const dx = pts[e][0] - ax
+    const dy = pts[e][1] - ay
+    const lenSq = dx * dx + dy * dy
+    let maxDistSq = -1
+    let maxIdx = s
+    for (let i = s + 1; i < e; i += 1) {
+      const px = pts[i][0] - ax
+      const py = pts[i][1] - ay
+      let t = lenSq > 0 ? (px * dx + py * dy) / lenSq : 0
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const ex = px - t * dx
+      const ey = py - t * dy
+      const dSq = ex * ex + ey * ey
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq
+        maxIdx = i
+      }
+    }
+    if (maxDistSq > epsSq) {
+      keep[maxIdx] = 1
+      kept += 1
+      stack.push([s, maxIdx], [maxIdx, e])
+    }
+  }
+  return { keep, kept }
+}
+
+/**
+ * Douglas-Peucker 保形抽稀到 ≤count 个点（保留首尾与所有关键弯道/折返点），
+ * 使用 4 位小数（~11m 精度），保证 46×32 缩略轨迹清晰可辨认。
+ */
 export function downsampleRoute(route, count = THUMB_POINTS) {
   if (!Array.isArray(route) || route.length < 2) return []
-  const n = Math.min(route.length, Math.max(2, count))
+  const maxPts = Math.max(2, count)
+  if (route.length <= maxPts) {
+    return route.map(([lat, lng]) => [round4(lat), round4(lng)])
+  }
+
+  // Mercator longitudinal correction so east-west vs north-south turns weigh equally
+  const avgLatRad = (route.reduce((sum, p) => sum + p[0], 0) / route.length) * (Math.PI / 180)
+  const cosLat = Math.cos(avgLatRad)
+  const pts = route.map(([lat, lng]) => [lng * cosLat, lat])
+
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+
+  const maxSpan = Math.hypot(maxX - minX, maxY - minY) || 1
+  let lo = 0
+  let hi = maxSpan
+  let bestKeep = null
+
+  for (let iter = 0; iter < 18; iter += 1) {
+    const mid = (lo + hi) * 0.5
+    const { keep, kept } = dpKeepCount(pts, mid * mid)
+    if (kept <= maxPts) {
+      bestKeep = keep
+      hi = mid
+    } else {
+      lo = mid
+    }
+  }
+
+  if (!bestKeep) {
+    bestKeep = dpKeepCount(pts, hi * hi).keep
+  }
+
   const out = []
-  for (let i = 0; i < n; i += 1) {
-    const [lat, lng] = route[Math.round((i * (route.length - 1)) / (n - 1))]
-    out.push([round3(lat), round3(lng)])
+  for (let i = 0; i < route.length; i += 1) {
+    if (bestKeep[i]) {
+      const [lat, lng] = route[i]
+      out.push([round4(lat), round4(lng)])
+    }
   }
   return out
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { Footprints, Heart, MoreHorizontal, Mountain } from 'lucide-react';
 
 const RealStreetMap = lazy(() =>
@@ -18,12 +18,13 @@ interface RunTicketPlateProps {
   stats: SeasonStats;
   recentRuns: RunActivity[];
   onSelectRecentRun: (run: RunActivity) => void;
+  onPrefetchRun?: (runId: string) => void;
   scrollToArchive: () => void;
   displayRunType: string;
   displayRunCity: string;
 }
 
-export function RunTicketPlate({
+export const RunTicketPlate = memo(function RunTicketPlate({
   plateRef,
   theme,
   isCompactViewport,
@@ -33,15 +34,14 @@ export function RunTicketPlate({
   stats,
   recentRuns,
   onSelectRecentRun,
+  onPrefetchRun,
   scrollToArchive,
   displayRunType,
   displayRunCity,
 }: RunTicketPlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               filter:
                 theme === 'light'
@@ -97,34 +97,31 @@ export function RunTicketPlate({
                   </Suspense>
                 </div>
 
-                {/* Horizontal Left-to-Right 5-Layer Progressive Blur over live street blocks */}
+                {/* Streamlined 2-Layer Progressive Blur over live street blocks */}
                 <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
                   <div className="map-progressive-layer map-pblur-1" />
                   <div className="map-progressive-layer map-pblur-2" />
-                  <div className="map-progressive-layer map-pblur-3" />
-                  <div className="map-progressive-layer map-pblur-4" />
-                  <div className="map-progressive-layer map-pblur-5" />
-                  {/* Whisper-light translucent veil so blurred map blocks clearly show through while text stays crisp */}
+                  {/* Whisper-light theme-aware veil so blurred map blocks clearly show through while text stays crisp */}
                   <div
                     className="absolute inset-y-0 left-0 w-[52%]"
-                    style={{
-                      background:
-                        theme === 'light'
-                          ? 'linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.1) 55%, rgba(255,255,255,0) 100%)'
-                          : 'linear-gradient(90deg, rgba(17,19,24,0.38) 0%, rgba(17,19,24,0.16) 55%, rgba(17,19,24,0) 100%)',
-                    }}
+                    style={{ background: 'var(--map-veil)' }}
                   />
                 </div>
 
                 <div className="relative z-20 h-full px-4 py-3.5 flex flex-col justify-between pointer-events-none">
-                  {/* Top-left duration clock + muted date (echoing `00:12:48.324`) */}
+                  {/* Top-left duration clock + muted date */}
                   <div className="font-din text-[11px] font-semibold tracking-[0.02em]">
                     <span style={{ color: 'var(--ink)' }}>
-                      {isLoading
-                        ? '—'
-                        : displayRun
-                          ? formatDurationClock(displayRun.durationSec)
-                          : '00:00:00'}
+                      {isLoading ? (
+                        <span
+                          className="inline-block w-16 h-3 rounded-[2px] align-middle"
+                          style={{ backgroundColor: 'var(--surface-subtle)' }}
+                        />
+                      ) : displayRun ? (
+                        formatDurationClock(displayRun.durationSec)
+                      ) : (
+                        '00:00:00'
+                      )}
                     </span>
                     {!isLoading && displayRun && (
                       <span className="ml-1" style={{ color: 'var(--ink-secondary)' }}>
@@ -133,48 +130,66 @@ export function RunTicketPlate({
                     )}
                   </div>
 
-                  {/* Giant crisp single-run distance (echoing `16 mi`) */}
+                  {/* Primary single-run distance */}
                   <div className="my-auto pt-1 flex items-baseline gap-1">
-                    <span
-                      className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
-                      style={{ color: 'var(--ink)' }}
-                    >
-                      {isLoading
-                        ? '—'
-                        : displayRun
-                          ? formatDistance(displayRun.distanceKm, 1)
-                          : formatDistance(stats.totalDistanceKm, 1)}
-                    </span>
-                    <span
-                      className="font-din text-xs font-semibold"
-                      style={{ color: 'var(--ink-secondary)' }}
-                    >
-                      km
-                    </span>
+                    {isLoading ? (
+                      <div
+                        className="w-28 h-11 rounded-[4px]"
+                        style={{ backgroundColor: 'var(--surface-subtle)' }}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <>
+                        <span
+                          className="font-din font-bold text-[52px] leading-[0.88] tracking-[-0.045em]"
+                          style={{ color: 'var(--ink)' }}
+                        >
+                          {displayRun
+                            ? formatDistance(displayRun.distanceKm, 1)
+                            : formatDistance(stats.totalDistanceKm, 1)}
+                        </span>
+                        <span
+                          className="font-din text-xs font-semibold"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          km
+                        </span>
+                      </>
+                    )}
                   </div>
 
-                  {/* Bottom telemetry strip (echoing `♥ 155  👟 9:15 /mi  🔥 125 CAL`) */}
+                  {/* Bottom telemetry strip: heart rate, pace, elevation gain */}
                   <div
-                    className="flex items-center gap-3.5 font-din text-[11px] font-semibold"
+                    className="flex items-center gap-3.5 font-din text-[11px] font-semibold min-h-[16px]"
                     style={{ color: 'var(--ink)' }}
                   >
-                    {displayRun?.avgHr && (
-                      <span className="inline-flex items-center gap-1">
-                        <Heart className="w-3 h-3 fill-current" aria-hidden="true" />
-                        <span>{displayRun.avgHr}</span>
-                      </span>
-                    )}
-                    {displayRun && (
-                      <span className="inline-flex items-center gap-1">
-                        <Footprints className="w-3 h-3" aria-hidden="true" />
-                        <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
-                      </span>
-                    )}
-                    {displayRun?.elevationGainM !== undefined && (
-                      <span className="inline-flex items-center gap-1">
-                        <Mountain className="w-3 h-3" aria-hidden="true" />
-                        <span>+{displayRun.elevationGainM}m</span>
-                      </span>
+                    {isLoading ? (
+                      <span
+                        className="inline-block w-32 h-3 rounded-[2px]"
+                        style={{ backgroundColor: 'var(--surface-subtle)' }}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <>
+                        {displayRun?.avgHr && (
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="w-3 h-3 fill-current" aria-hidden="true" />
+                            <span>{displayRun.avgHr}</span>
+                          </span>
+                        )}
+                        {displayRun && (
+                          <span className="inline-flex items-center gap-1">
+                            <Footprints className="w-3 h-3" aria-hidden="true" />
+                            <span>{formatPace(displayRun.paceSecPerKm)} /km</span>
+                          </span>
+                        )}
+                        {displayRun?.elevationGainM !== undefined && (
+                          <span className="inline-flex items-center gap-1">
+                            <Mountain className="w-3 h-3" aria-hidden="true" />
+                            <span>+{displayRun.elevationGainM}m</span>
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -182,7 +197,7 @@ export function RunTicketPlate({
 
               {/* Right Half: Connected Recent 5 Runs Date Strip + Selected Run Metadata */}
               <div className="sm:col-span-6 max-[639px]:px-4 max-[639px]:py-4.5 max-[639px]:gap-4 sm:pl-6 sm:pr-5 sm:py-4 sm:gap-3 flex flex-col justify-between">
-                {/* Top: Recent 5 Runs Calendar Strip (`18 19 20 21 [22·] ···`) directly linked to Left Map */}
+                {/* Top: Recent 5 Runs Calendar Strip directly linked to Left Map */}
                 <div
                   className="flex items-center justify-between gap-1"
                   role="group"
@@ -207,6 +222,8 @@ export function RunTicketPlate({
                             aria-pressed={active}
                             aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
                             title={`${run.date} · ${run.title}`}
+                            onPointerEnter={() => onPrefetchRun?.(run.id)}
+                            onFocus={() => onPrefetchRun?.(run.id)}
                             onClick={() => onSelectRecentRun(run)}
                             className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
                               active ? '' : 'hover:bg-[var(--surface-subtle)]'
@@ -282,4 +299,4 @@ export function RunTicketPlate({
             </div>
           </div>
   );
-}
+});

@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
 
 /* ============================================================================
    Self-hosted Official DINish v4.007 (SIL OFL 1.1) — Numerals & Telemetry
@@ -91,7 +90,10 @@
   --poster-bg: #f3f3f2;
   --poster-ink: #111318;
   --poster-ink-secondary: #5c6169;
-  --header-bg: rgba(245, 245, 244, 0.78);
+  --poster-mist: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.52) 52%, rgba(255,255,255,0.94) 100%);
+  --poster-vignette: inset 0 0 32px rgba(17, 18, 20, 0.12);
+  --map-veil: linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.1) 55%, rgba(255,255,255,0) 100%);
+  --header-bg: rgba(245, 245, 244, 0.84);
   --climb-footer-bg: #111318;
   --map-pin-end: #111214;
   --danger: #e11d48;
@@ -122,7 +124,13 @@
   --plate-shadow: none;
   --iris-dim: #646ee0;
   --iris-rgb: 124, 133, 242;
-  --header-bg: rgba(9, 10, 12, 0.78);
+  --poster-bg: #111318;
+  --poster-ink: #f4f4f5;
+  --poster-ink-secondary: #a1a7b3;
+  --poster-mist: linear-gradient(to bottom, rgba(17,19,24,0) 0%, rgba(17,19,24,0.58) 54%, rgba(17,19,24,0.95) 100%);
+  --poster-vignette: inset 0 0 36px rgba(0, 0, 0, 0.34);
+  --map-veil: linear-gradient(90deg, rgba(17,19,24,0.38) 0%, rgba(17,19,24,0.16) 55%, rgba(17,19,24,0) 100%);
+  --header-bg: rgba(9, 10, 12, 0.86);
   --climb-footer-bg: #090a0c;
   --danger: #fb7185;
   --danger-rgb: 251, 113, 133;
@@ -244,15 +252,22 @@
   filter: brightness(1.18) contrast(1.45);
 }
 
-/* Map attribution: intentionally tiny and faint, but always present for tile provider terms */
+/* Map attribution: tucked clear of the V-notch cutaways and horizontal tear seam */
 .leaflet-control-attribution {
   background: transparent !important;
   color: var(--ink-muted) !important;
-  font-size: 8px !important;
+  font-size: 9px !important;
   line-height: 1.25 !important;
-  padding: 0 4px 1px 6px !important;
+  padding: 0 2px !important;
+  margin: 0 22px 4px 0 !important;
   border: 0 !important;
-  opacity: 0.5;
+  opacity: 0.62;
+}
+
+@media (max-width: 639px) {
+  .leaflet-control-attribution {
+    margin: 0 18px 8px 0 !important;
+  }
 }
 
 .leaflet-control-attribution a {
@@ -296,20 +311,29 @@
   }
 }
 
-/* Monochrome editorial film grade so any user-supplied photo matches the gallery plate */
+/* Theme-matched Hero studio portraits: light high-key vs dark low-key (zero negative invert!) */
 .hero-photo-film {
   filter: grayscale(1) contrast(1.08) brightness(1.02);
 }
 
-[data-theme="dark"] .hero-photo-film {
-  filter: grayscale(1) contrast(1.08) brightness(0.92);
+.hero-img-light {
+  opacity: 1;
 }
 
-[data-theme="dark"] .hero-print-frame {
-  filter: brightness(0.92);
+.hero-img-dark {
+  opacity: 0;
+  filter: grayscale(1) contrast(1.05);
 }
 
-/* Figma-style 6-layer optical Progressive Blur (渐进式背景模糊 · 全画幅底缘过渡) */
+[data-theme="dark"] .hero-img-light {
+  opacity: 0;
+}
+
+[data-theme="dark"] .hero-img-dark {
+  opacity: 1;
+}
+
+/* Streamlined 3-layer optical Progressive Blur (渐进式背景模糊 · 降低移动端 GPU 合成层数) */
 .hero-progressive-layer {
   position: absolute;
   inset: 0;
@@ -317,45 +341,21 @@
 }
 
 .hero-pblur-1 {
-  backdrop-filter: blur(1.5px);
-  mask-image: linear-gradient(to bottom, transparent 48%, black 62%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, black 62%);
+  backdrop-filter: blur(2.5px);
+  mask-image: linear-gradient(to bottom, transparent 48%, black 66%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, black 66%);
 }
 
 .hero-pblur-2 {
-  backdrop-filter: blur(3.5px);
-  mask-image: linear-gradient(to bottom, transparent 56%, black 70%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 56%, black 70%);
+  backdrop-filter: blur(9px);
+  mask-image: linear-gradient(to bottom, transparent 60%, black 78%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 60%, black 78%);
 }
 
 .hero-pblur-3 {
-  backdrop-filter: blur(7px);
-  mask-image: linear-gradient(to bottom, transparent 62%, black 76%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 62%, black 76%);
-}
-
-.hero-pblur-4 {
-  backdrop-filter: blur(13px);
-  mask-image: linear-gradient(to bottom, transparent 68%, black 82%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 68%, black 82%);
-}
-
-.hero-pblur-5 {
   backdrop-filter: blur(20px);
-  mask-image: linear-gradient(to bottom, transparent 74%, black 88%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 74%, black 88%);
-}
-
-.hero-pblur-6 {
-  backdrop-filter: blur(28px);
-  mask-image: linear-gradient(to bottom, transparent 80%, black 96%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 80%, black 96%);
-}
-
-.hero-pblur-edge {
-  backdrop-filter: blur(2.5px);
-  mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
-  -webkit-mask-image: radial-gradient(circle at 50% 34%, transparent 44%, black 96%);
+  mask-image: linear-gradient(to bottom, transparent 72%, black 92%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 72%, black 92%);
 }
 
 /* Plate 7: Dual-panel triangular V-notch ticket cut
@@ -395,7 +395,7 @@
   }
 }
 
-/* Plate 7 Left Map: Horizontal Left-to-Right Progressive Blur behind telemetry numerals */
+/* Plate 7 Left Map: Streamlined 2-layer Left-to-Right Progressive Blur behind telemetry numerals */
 .map-progressive-layer {
   position: absolute;
   inset: 0;
@@ -403,33 +403,15 @@
 }
 
 .map-pblur-1 {
-  backdrop-filter: blur(1.5px);
-  mask-image: linear-gradient(to right, black 34%, transparent 56%);
-  -webkit-mask-image: linear-gradient(to right, black 34%, transparent 56%);
+  backdrop-filter: blur(2.5px);
+  mask-image: linear-gradient(to right, black 28%, transparent 56%);
+  -webkit-mask-image: linear-gradient(to right, black 28%, transparent 56%);
 }
 
 .map-pblur-2 {
-  backdrop-filter: blur(3.5px);
-  mask-image: linear-gradient(to right, black 26%, transparent 48%);
-  -webkit-mask-image: linear-gradient(to right, black 26%, transparent 48%);
-}
-
-.map-pblur-3 {
-  backdrop-filter: blur(7px);
-  mask-image: linear-gradient(to right, black 18%, transparent 40%);
-  -webkit-mask-image: linear-gradient(to right, black 18%, transparent 40%);
-}
-
-.map-pblur-4 {
-  backdrop-filter: blur(12px);
-  mask-image: linear-gradient(to right, black 10%, transparent 30%);
-  -webkit-mask-image: linear-gradient(to right, black 10%, transparent 30%);
-}
-
-.map-pblur-5 {
-  backdrop-filter: blur(18px);
-  mask-image: linear-gradient(to right, black 4%, transparent 20%);
-  -webkit-mask-image: linear-gradient(to right, black 4%, transparent 20%);
+  backdrop-filter: blur(11px);
+  mask-image: linear-gradient(to right, black 8%, transparent 32%);
+  -webkit-mask-image: linear-gradient(to right, black 8%, transparent 32%);
 }
 
 /* Crisp scrollbar */

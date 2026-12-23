@@ -323,7 +323,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
 
       {/* 4 Minimal Interactive Icons */}
       <div
-        className="flex items-center justify-center gap-2.5 max-[1099px]:gap-3.5"
+        className="flex items-center justify-center gap-2"
         role="group"
         aria-label="个人名片与社交链接"
         onMouseMove={() => {
@@ -353,7 +353,7 @@ export const IdentityHighlightCard = memo(function IdentityHighlightCard() {
               if (lastPointerTypeRef.current !== 'touch') handleSelect(item.key);
             },
             className:
-              'w-6 h-6 max-[1099px]:w-8 max-[1099px]:h-8 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]',
+              'w-7 h-7 max-[1099px]:w-10 max-[1099px]:h-10 rounded-[4px] inline-flex items-center justify-center cursor-pointer transition-[transform,color,opacity,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:bg-[var(--surface-subtle)]',
             style: {
               color: isCurrent ? 'var(--ink)' : 'var(--ink-muted)',
               opacity: isDimmed ? 0.45 : 1,

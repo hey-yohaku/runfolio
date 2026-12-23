@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDistance } from '../../utils/format';
 import type { MonthlyBucket } from '../../utils/storyInsights';
 
@@ -12,7 +13,7 @@ interface MonthlyMileagePlateProps {
   setActiveMonthBarIdx: (idx: number) => void;
 }
 
-export function MonthlyMileagePlate({
+export const MonthlyMileagePlate = memo(function MonthlyMileagePlate({
   plateRef,
   chartYear,
   isLoading,
@@ -24,17 +25,15 @@ export function MonthlyMileagePlate({
 }: MonthlyMileagePlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
               boxShadow: 'var(--plate-shadow)',
             }}
-            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[102px] rounded-[4px] border max-[639px]:px-4 max-[639px]:py-4 max-[639px]:gap-3.5 sm:px-3.5 sm:py-2.5 sm:max-[1099px]:gap-2 min-[1100px]:gap-0 flex flex-col justify-between"
+            className="order-3 col-span-2 sm:order-5 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[608px] min-[1100px]:top-[292px] min-[1100px]:w-[270px] min-[1100px]:h-[102px] rounded-[4px] border max-[639px]:px-2.5 max-[639px]:py-4 max-[639px]:gap-3.5 sm:px-3.5 sm:py-2.5 sm:max-[1099px]:gap-2 min-[1100px]:gap-0 flex flex-col justify-between"
           >
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-baseline justify-between gap-2 max-[639px]:px-1.5">
               <span
                 className="text-[11px] font-cjk font-semibold"
                 style={{ color: 'var(--ink-secondary)' }}
@@ -64,7 +63,7 @@ export function MonthlyMileagePlate({
             </div>
 
             <div
-              className="flex items-end justify-between gap-1 max-[639px]:h-[76px] sm:h-[52px]"
+              className="flex items-end justify-between max-[639px]:gap-0.5 sm:gap-1 max-[639px]:h-[76px] sm:h-[52px]"
               role="group"
               aria-label={`${chartYear} 年 12 个月跑量柱状图`}
             >
@@ -90,7 +89,7 @@ export function MonthlyMileagePlate({
                     onMouseEnter={() => setActiveMonthBarIdx(bucket.monthIndex)}
                     onFocus={() => setActiveMonthBarIdx(bucket.monthIndex)}
                     onClick={() => setActiveMonthBarIdx(bucket.monthIndex)}
-                    className="flex-1 h-full flex flex-col items-center justify-end gap-1 cursor-pointer group/bar focus-visible:outline-1 focus-visible:outline-[var(--iris)] rounded-[2px]"
+                    className="flex-1 max-[639px]:min-w-[24px] h-full flex flex-col items-center justify-end gap-1 cursor-pointer group/bar focus-visible:outline-1 focus-visible:outline-[var(--iris)] rounded-[2px]"
                   >
                     <div className="w-full flex-1 flex items-end justify-center">
                       <span
@@ -121,4 +120,4 @@ export function MonthlyMileagePlate({
             </div>
           </div>
   );
-}
+});

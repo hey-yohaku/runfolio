@@ -1,19 +1,25 @@
+import { memo, useMemo } from 'react';
 import { MotionMark } from '../MotionMark';
-import { generateTopoContours } from '../../utils/topoContours';
+import { generateTopoContours, type TopoContourPath } from '../../utils/topoContours';
 
-const PROMO_TOPO_CONTOURS = generateTopoContours(276, 152, 14);
+let cachedTopoContours: TopoContourPath[] | null = null;
+function getTopoContours(): TopoContourPath[] {
+  if (!cachedTopoContours) {
+    cachedTopoContours = generateTopoContours(276, 152, 14);
+  }
+  return cachedTopoContours;
+}
 
 interface PromoPlateProps {
   plateRef: (el: HTMLDivElement | null) => void;
   isAnimating: boolean;
 }
 
-export function PromoPlate({ plateRef, isAnimating }: PromoPlateProps) {
+export const PromoPlate = memo(function PromoPlate({ plateRef, isAnimating }: PromoPlateProps) {
+  const contours = useMemo(() => getTopoContours(), []);
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
@@ -35,7 +41,7 @@ export function PromoPlate({ plateRef, isAnimating }: PromoPlateProps) {
               aria-hidden="true"
             >
               <g fill="none" stroke="var(--iris)" strokeLinecap="round" strokeLinejoin="round">
-                {PROMO_TOPO_CONTOURS.map((c, idx) => (
+                {contours.map((c, idx) => (
                   <path
                     key={idx}
                     d={c.d}
@@ -60,4 +66,4 @@ export function PromoPlate({ plateRef, isAnimating }: PromoPlateProps) {
             </div>
           </div>
   );
-}
+});

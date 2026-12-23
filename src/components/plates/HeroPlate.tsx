@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { MotionMark } from '../MotionMark';
 import { LiveClock } from './LiveClock';
 import { formatDistance } from '../../utils/format';
@@ -11,12 +12,10 @@ interface HeroPlateProps {
   stats: SeasonStats;
 }
 
-export function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: HeroPlateProps) {
+export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: HeroPlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
@@ -24,7 +23,7 @@ export function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: 
             }}
             className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-[639px]:aspect-[4/4.35] sm:max-[1099px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
           >
-            {/* Full-bleed inner poster frame: runner rises cleanly above, Progressive Blur melts directly behind the typography */}
+            {/* Full-bleed inner poster frame: light/dark studio editions switch smoothly with theme */}
             <div
               className="hero-print-frame relative flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
               style={{ backgroundColor: 'var(--poster-bg)' }}
@@ -34,34 +33,32 @@ export function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: 
                 alt="黑白动感奔跑主视觉"
                 fetchPriority="high"
                 decoding="async"
-                className="absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] hero-photo-film select-none"
+                className="hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] hero-photo-film select-none"
+              />
+              <img
+                src="/images/hero-runner-dark.jpg?v=1"
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                className="hero-img-dark absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-4 scale-[1.06] select-none"
               />
 
-              {/* Multi-layer Figma-style Progressive Blur sweeping directly behind the bottom text */}
+              {/* Streamlined 3-layer Progressive Blur for silky transition with lower mobile GPU cost */}
               <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
-                <div className="hero-progressive-layer hero-pblur-edge" />
                 <div className="hero-progressive-layer hero-pblur-1" />
                 <div className="hero-progressive-layer hero-pblur-2" />
                 <div className="hero-progressive-layer hero-pblur-3" />
-                <div className="hero-progressive-layer hero-pblur-4" />
-                <div className="hero-progressive-layer hero-pblur-5" />
-                <div className="hero-progressive-layer hero-pblur-6" />
-                {/* Silky luminous bottom mist ensuring crisp contrast for Hi Gavin & total mileage */}
+                {/* Theme-aware luminous/obsidian bottom mist ensuring crisp contrast */}
                 <div
                   className="absolute inset-x-0 bottom-0 h-[44%]"
-                  style={{
-                    background:
-                      'linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.52) 52%, rgba(255,255,255,0.94) 100%)',
-                  }}
+                  style={{ background: 'var(--poster-mist)' }}
                 />
               </div>
 
               {/* Subtle medium-format studio edge vignette */}
               <div
                 className="pointer-events-none absolute inset-0 z-10"
-                style={{
-                  boxShadow: 'inset 0 0 32px rgba(17, 18, 20, 0.12)',
-                }}
+                style={{ boxShadow: 'var(--poster-vignette)' }}
               />
 
               {/* Top Bar: Live Local Clock + Animated Brand Mark */}
@@ -91,4 +88,4 @@ export function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: 
             </div>
           </div>
   );
-}
+});

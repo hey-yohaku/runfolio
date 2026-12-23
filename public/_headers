@@ -33,5 +33,11 @@
 /data/activities.slim.json
   Cache-Control: public, max-age=300, must-revalidate
 
+/data/thumbs.json
+  Cache-Control: public, max-age=300, must-revalidate
+
+/data/routes/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate

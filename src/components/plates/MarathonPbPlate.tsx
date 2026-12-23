@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Heart } from 'lucide-react';
 import type { MarathonPb } from '../../types/run';
 
@@ -20,7 +21,7 @@ interface MarathonPbPlateProps {
   pbCityLabel: string;
 }
 
-export function MarathonPbPlate({
+export const MarathonPbPlate = memo(function MarathonPbPlate({
   plateRef,
   isLoading,
   marathonPb,
@@ -33,9 +34,7 @@ export function MarathonPbPlate({
 }: MarathonPbPlateProps) {
   return (
           <div
-            ref={(el) => {
-              plateRef(el);
-            }}
+            ref={plateRef}
             style={{
               backgroundColor: 'var(--iris-plate)',
               color: 'var(--on-iris)',
@@ -80,10 +79,13 @@ export function MarathonPbPlate({
 
             {/* Inner Ticket Body: Exact 4-Column PB Telemetry + Real Full Marathon PB GPS Track */}
             <div className="relative z-10 px-4 max-[639px]:py-3 sm:py-2 flex-1 flex flex-col justify-between pointer-events-none">
-              <div className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.32] tracking-[0.02em] uppercase text-white">
+              <div
+                className="flex items-start justify-between gap-2 text-[11px] font-din font-medium leading-[1.32] tracking-[0.02em] uppercase"
+                style={{ color: 'var(--on-iris)' }}
+              >
                 <div>
                   <div>MARATHON PB</div>
-                  <div className="text-white/95">{pbDistanceLabel}</div>
+                  <div className="opacity-95">{pbDistanceLabel}</div>
                 </div>
                 <div>
                   <div>PB TIME</div>
@@ -91,11 +93,11 @@ export function MarathonPbPlate({
                 </div>
                 <div>
                   <div>PACE</div>
-                  <div className="text-white/95">{pbPaceLabel}</div>
+                  <div className="opacity-95">{pbPaceLabel}</div>
                 </div>
                 <div className="whitespace-nowrap text-right">
                   <div>DATE</div>
-                  <div className="text-white/95">{pbDateDot}</div>
+                  <div className="opacity-95">{pbDateDot}</div>
                 </div>
               </div>
 
@@ -147,21 +149,21 @@ export function MarathonPbPlate({
                   ) : isLoading ? (
                     <div className="h-[58px]" aria-hidden="true" />
                   ) : (
-                    <div className="h-[54px] flex items-end pb-1 text-[11px] font-din text-white/95">
+                    <div className="h-[54px] flex items-end pb-1 text-[11px] font-din opacity-95" style={{ color: 'var(--on-iris)' }}>
                       42.195 KM COURSE
                     </div>
                   )}
                 </div>
 
                 {/* Compact Race City & Heart Rate Record */}
-                <div className="shrink-0 text-right pb-0.5 leading-tight">
+                <div className="shrink-0 text-right pb-0.5 leading-tight" style={{ color: 'var(--on-iris)' }}>
                   {pbCityLabel && (
-                    <div className="font-cjk text-[11px] font-medium text-white/95">
+                    <div className="font-cjk text-[11px] font-medium opacity-95">
                       {pbCityLabel}
                     </div>
                   )}
                   {marathonPb?.avgHr && (
-                    <div className="font-din text-[11px] text-white/95 mt-0.5 inline-flex items-center justify-end gap-1">
+                    <div className="font-din text-[11px] opacity-95 mt-0.5 inline-flex items-center justify-end gap-1">
                       <Heart className="w-2.5 h-2.5 fill-current shrink-0" aria-hidden="true" />
                       <span>{marathonPb.avgHr}</span>
                     </div>
@@ -181,4 +183,4 @@ export function MarathonPbPlate({
             </svg>
           </div>
   );
-}
+});

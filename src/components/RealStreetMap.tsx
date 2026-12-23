@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import type { RunActivity, ThemeMode } from '../types/run';
 
 interface RealStreetMapProps {
@@ -60,6 +61,17 @@ export const RealStreetMap = memo(function RealStreetMap({
   onSelectRunRef.current = onSelectRun;
 
   const [tileOffline, setTileOffline] = useState(false);
+  const [tilesUnlocked, setTilesUnlocked] = useState(false);
+
+  const hasValidRoute =
+    Boolean(focusedRun && focusedRun.gpsPoints && focusedRun.gpsPoints.length >= 2) ||
+    runs.some((r) => r.gpsPoints && r.gpsPoints.length >= 2);
+
+  useEffect(() => {
+    if (hasValidRoute && !tilesUnlocked) {
+      setTilesUnlocked(true);
+    }
+  }, [hasValidRoute, tilesUnlocked]);
 
   const zoomVisible = showZoomControl ?? interactive;
   const attrVisible = showAttribution ?? interactive;
@@ -193,19 +205,23 @@ export const RealStreetMap = memo(function RealStreetMap({
     };
 
     ensureLayerRef.current = ensure;
-    ensure(themeRef.current === 'dark' ? 'dark' : 'light', 1);
+    // Wait until the first real GPS route arrives before fetching map tiles (never flashes a placeholder city),
+    // then keep both theme layers mounted forever so switching runs or themes never tears down pre-warmed tiles.
+    if (tilesUnlocked) {
+      ensure(themeRef.current === 'dark' ? 'dark' : 'light', 1);
+    }
 
     return () => {
       cancelled = true;
       ensureLayerRef.current = null;
       teardown();
     };
-  }, [mapStyle]);
+  }, [mapStyle, tilesUnlocked]);
 
   // Theme switch = opacity flip between the two pre-warmed tile layers (no refetch)
   useEffect(() => {
     const ensure = ensureLayerRef.current;
-    if (!ensure) return;
+    if (!ensure || !tilesUnlocked) return;
     if (theme === 'dark') {
       ensure('dark', 1);
       lightLayerRef.current?.setOpacity(0);
@@ -213,7 +229,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       ensure('light', 1);
       darkLayerRef.current?.setOpacity(0);
     }
-  }, [theme]);
+  }, [theme, tilesUnlocked]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -377,7 +393,7 @@ export const RealStreetMap = memo(function RealStreetMap({
         });
       }
     }
-  }, [runs, focusedRun, theme, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
+  }, [runs, focusedRun, mapStyle, interactive, leftPaddingPx, bottomPaddingPx]);
 
   return (
     <div

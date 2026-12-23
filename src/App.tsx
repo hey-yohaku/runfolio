@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LatLngPoint, RunActivity, RunsDataset, ThemeMode } from './types/run';
 import { loadRunRoute, loadRunThumbs, loadRunsDataset } from './data/loadRuns';
 import {
@@ -49,6 +49,7 @@ export function App() {
   const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
   const [routesById, setRoutesById] = useState<Record<string, LatLngPoint[]>>({});
   const [thumbsById, setThumbsById] = useState<Record<string, LatLngPoint[]>>({});
+  const attemptedRouteIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -112,35 +113,66 @@ export function App() {
     });
   }, [dataset.runs, routesById, thumbsById]);
 
+  const availableYears = useMemo(
+    () => extractAvailableYears(dataset.runs),
+    [dataset.runs]
+  );
+
+  const allStats = useMemo(() => computeSeasonStats(dataset.runs), [dataset.runs]);
+
+  const currentYear = String(new Date().getFullYear());
+  const chartYear =
+    availableYears[0] && availableYears[0] > currentYear ? availableYears[0] : currentYear;
+  const chartYearStats = useMemo(() => {
+    const yearRuns = dataset.runs.filter((r) => r.date.startsWith(chartYear));
+    return computeSeasonStats(yearRuns);
+  }, [dataset.runs, chartYear]);
+
+  const marathonPbBase = useMemo(
+    () => computeMarathonPb(dataset.runs, dataset.marathonPb),
+    [dataset.runs, dataset.marathonPb]
+  );
+
   // Full GPS polylines are fetched per run: latest (hero map) + marathon PB (ticket) + focused run.
   useEffect(() => {
     if (isLoading) return;
     const ids = new Set<string>();
-    const latestId = runsWithRoutes[0]?.id;
+    const latestId = dataset.runs[0]?.id;
     if (latestId) ids.add(latestId);
-    const pbId = computeMarathonPb(dataset.runs, dataset.marathonPb)?.runId;
+    const pbId = marathonPbBase?.runId;
     if (pbId) ids.add(pbId);
     if (focusedRunId) ids.add(focusedRunId);
-    const missing = [...ids].filter((id) => !routesById[id]);
+    const missing = [...ids].filter(
+      (id) => !routesById[id] && !attemptedRouteIdsRef.current.has(id)
+    );
     if (missing.length === 0) return;
+
+    for (const id of missing) attemptedRouteIdsRef.current.add(id);
 
     let active = true;
     Promise.all(missing.map(async (id) => [id, await loadRunRoute(id)] as const)).then((entries) => {
       if (!active) return;
       setRoutesById((prev) => {
-        const next = { ...prev };
+        let changed = false;
+        let next = prev;
         for (const [id, route] of entries) {
-          if (route.length > 1) next[id] = route;
+          if (route.length > 1 && prev[id] !== route) {
+            if (!changed) {
+              next = { ...prev };
+              changed = true;
+            }
+            next[id] = route;
+          }
         }
-        return next;
+        return changed ? next : prev;
       });
     });
     return () => {
       active = false;
     };
-  }, [isLoading, dataset.runs, dataset.marathonPb, focusedRunId, routesById, runsWithRoutes]);
+  }, [isLoading, dataset.runs, marathonPbBase, focusedRunId, routesById]);
 
-  // Thumbnail polylines (~88KB) are prefetched when the browser goes idle so first paint stays light.
+  // Thumbnail polylines are prefetched when the browser goes idle so first paint stays light.
   useEffect(() => {
     if (isLoading) return;
     let cancelled = false;
@@ -167,35 +199,31 @@ export function App() {
     };
   }, [isLoading]);
 
-  const availableYears = useMemo(
-    () => extractAvailableYears(runsWithRoutes),
-    [runsWithRoutes]
-  );
-
-  const allStats = useMemo(() => computeSeasonStats(runsWithRoutes), [runsWithRoutes]);
-
   const filteredRuns = useMemo(() => {
     if (selectedYear === 'ALL') return runsWithRoutes;
     return runsWithRoutes.filter((r) => r.date.startsWith(selectedYear));
   }, [runsWithRoutes, selectedYear]);
 
-  const currentYear = String(new Date().getFullYear());
-  const chartYear =
-    availableYears[0] && availableYears[0] > currentYear ? availableYears[0] : currentYear;
-  const chartYearStats = useMemo(() => {
-    const yearRuns = runsWithRoutes.filter((r) => r.date.startsWith(chartYear));
-    return computeSeasonStats(yearRuns);
-  }, [runsWithRoutes, chartYear]);
+  const marathonPb = useMemo(() => {
+    if (!marathonPbBase) return null;
+    const route = marathonPbBase.runId ? routesById[marathonPbBase.runId] : undefined;
+    return route && route.length > 1 ? { ...marathonPbBase, gpsPoints: route } : marathonPbBase;
+  }, [marathonPbBase, routesById]);
 
-  const marathonPb = useMemo(
-    () => computeMarathonPb(runsWithRoutes, dataset.marathonPb),
-    [runsWithRoutes, dataset.marathonPb]
-  );
+  const displayRun = useMemo(() => {
+    const id = focusedRunId ?? dataset.runs[0]?.id;
+    if (!id) return null;
+    return runsWithRoutes.find((r) => r.id === id) ?? null;
+  }, [focusedRunId, dataset.runs, runsWithRoutes]);
 
-  const focusedRun = useMemo(
-    () => (focusedRunId ? runsWithRoutes.find((r) => r.id === focusedRunId) ?? null : null),
-    [focusedRunId, runsWithRoutes]
-  );
+  const prefetchRunRoute = useCallback((runId: string) => {
+    if (!runId || attemptedRouteIdsRef.current.has(runId)) return;
+    attemptedRouteIdsRef.current.add(runId);
+    void loadRunRoute(runId).then((route) => {
+      if (route.length <= 1) return;
+      setRoutesById((prev) => (prev[runId] === route ? prev : { ...prev, [runId]: route }));
+    });
+  }, []);
 
   const handleYearChange = useCallback(
     (nextYear: string) => {
@@ -229,14 +257,15 @@ export function App() {
           monthlyBuckets={chartYearStats.months}
           defaultMonthIndex={new Date().getMonth()}
           athlete={dataset.athlete}
-          runs={runsWithRoutes}
+          runs={dataset.runs}
           stats={allStats}
           marathonPb={marathonPb}
-          focusedRun={focusedRun}
+          focusedRun={displayRun}
           isLoading={isLoading}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSelectRecentRun={handleSelectRecentRun}
+          onPrefetchRun={prefetchRunRoute}
         />
 
         {loadError && (
@@ -252,6 +281,7 @@ export function App() {
         <CircuitLogSection
           years={availableYears}
           selectedYear={selectedYear}
+          resetKey={selectedYear}
           onYearChange={handleYearChange}
           runs={filteredRuns}
           isLoading={isLoading}

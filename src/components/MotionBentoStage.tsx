@@ -71,6 +71,7 @@ interface MotionBentoStageProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSelectRecentRun: (run: RunActivity) => void;
+  onPrefetchRun?: (runId: string) => void;
 }
 
 const PLATE_META: { id: string; label: string }[] = [
@@ -97,6 +98,7 @@ export function MotionBentoStage({
   theme,
   onToggleTheme,
   onSelectRecentRun,
+  onPrefetchRun,
 }: MotionBentoStageProps) {
     const stageRef = useRef<HTMLDivElement | null>(null);
     const plateRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -283,6 +285,26 @@ export function MotionBentoStage({
       [clearPlateTransforms, ensurePhysicsEngine, measurePlates]
     );
 
+    const plateRefSetters = useMemo(() => {
+      const make = (id: string) => (el: HTMLDivElement | null) => {
+        plateRefs.current[id] = el;
+      };
+      return {
+        nav: make('nav'),
+        promo: make('promo'),
+        hill: make('hill'),
+        hero: make('hero'),
+        logo: make('logo'),
+        dates: make('dates'),
+        run: make('run'),
+        ticket: make('ticket'),
+      };
+    }, []);
+
+    const handleTriggerMotion = useCallback(() => {
+      void triggerBurstDropFlyin();
+    }, [triggerBurstDropFlyin]);
+
     const displayRun = focusedRun ?? stats.latestRun;
     const mapRuns = useMemo(() => (displayRun ? [displayRun] : []), [displayRun]);
 
@@ -356,17 +378,20 @@ export function MotionBentoStage({
         id="motion-stage"
         className="relative w-full min-[1100px]:min-h-[calc(100svh-24px)] flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(5rem+env(safe-area-inset-top,0px))] pb-8 min-[1100px]:py-12"
       >
-        {/* Fixed Top Header: transparent at top, frosted glass when scrolling */}
-        <header
-          className="fixed top-0 inset-x-0 z-40 h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 sm:px-6 flex items-center transition-[background-color,border-color,backdrop-filter] duration-200 ease-[var(--ease-out)]"
-          style={{
-            backgroundColor: scrolled ? 'var(--header-bg)' : 'transparent',
-            backdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
-            WebkitBackdropFilter: scrolled ? 'blur(14px) saturate(140%)' : 'none',
-            borderBottom: scrolled ? '1px solid var(--line)' : '1px solid transparent',
-          }}
-        >
-          <div className="w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] mx-auto flex items-center justify-between">
+        {/* Fixed Top Header: transparent at top, frosted glass fades in via GPU-composited opacity */}
+        <header className="fixed top-0 inset-x-0 z-40 h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 sm:px-6 flex items-center">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-[var(--ease-out)] border-b"
+            style={{
+              opacity: scrolled ? 1 : 0,
+              backgroundColor: 'var(--header-bg)',
+              backdropFilter: 'blur(14px) saturate(140%)',
+              WebkitBackdropFilter: 'blur(14px) saturate(140%)',
+              borderColor: 'var(--line)',
+            }}
+          />
+          <div className="relative z-10 w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] mx-auto flex items-center justify-between">
             <a
               href="#motion-stage"
               aria-label="Runfolio 回到顶部"
@@ -419,9 +444,7 @@ export function MotionBentoStage({
               PLATE 1: INTERACTIVE IDENTITY CARD (Plan A: 244×88px, top-aligned with CLICK · MOTION)
               ----------------------------------------------------------------- */}
           <div
-            ref={(el) => {
-              plateRefs.current.nav = el;
-            }}
+            ref={plateRefSetters.nav}
             style={{
               backgroundColor: 'var(--surface)',
               borderColor: 'var(--line)',
@@ -433,25 +456,19 @@ export function MotionBentoStage({
           </div>
 
           <PromoPlate
-            plateRef={(el) => {
-              plateRefs.current.promo = el;
-            }}
+            plateRef={plateRefSetters.promo}
             isAnimating={isAnimating}
           />
 
           <ClimbPlate
-            plateRef={(el) => {
-              plateRefs.current.hill = el;
-            }}
+            plateRef={plateRefSetters.hill}
             isAnimating={isAnimating}
             isLoading={isLoading}
             stats={stats}
           />
 
           <HeroPlate
-            plateRef={(el) => {
-              plateRefs.current.hero = el;
-            }}
+            plateRef={plateRefSetters.hero}
             isAnimating={isAnimating}
             athlete={athlete}
             isLoading={isLoading}
@@ -459,18 +476,14 @@ export function MotionBentoStage({
           />
 
           <MotionPlate
-            plateRef={(el) => {
-              plateRefs.current.logo = el;
-            }}
+            plateRef={plateRefSetters.logo}
             isAnimating={isAnimating}
             prefetchPhysics={prefetchPhysics}
-            onTrigger={() => void triggerBurstDropFlyin()}
+            onTrigger={handleTriggerMotion}
           />
 
           <MonthlyMileagePlate
-            plateRef={(el) => {
-              plateRefs.current.dates = el;
-            }}
+            plateRef={plateRefSetters.dates}
             chartYear={chartYear}
             isLoading={isLoading}
             activeBarBucket={activeBarBucket}
@@ -481,9 +494,7 @@ export function MotionBentoStage({
           />
 
           <RunTicketPlate
-            plateRef={(el) => {
-              plateRefs.current.run = el;
-            }}
+            plateRef={plateRefSetters.run}
             theme={theme}
             isCompactViewport={isCompactViewport}
             mapRuns={mapRuns}
@@ -492,15 +503,14 @@ export function MotionBentoStage({
             stats={stats}
             recentRuns={recentRuns}
             onSelectRecentRun={onSelectRecentRun}
+            onPrefetchRun={onPrefetchRun}
             scrollToArchive={scrollToArchive}
             displayRunType={displayRunType}
             displayRunCity={displayRunCity}
           />
 
           <MarathonPbPlate
-            plateRef={(el) => {
-              plateRefs.current.ticket = el;
-            }}
+            plateRef={plateRefSetters.ticket}
             isLoading={isLoading}
             marathonPb={marathonPb}
             pbDistanceLabel={pbDistanceLabel}
