@@ -314,7 +314,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       const pinSize = isMinimal ? 8 : 10;
       const startIcon = L.divIcon({
         className: '',
-        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid var(--on-iris);box-shadow:0 1px 4px rgba(var(--iris-rgb), 0.35);"></div>`,
+        html: `<div style="width:${pinSize}px;height:${pinSize}px;border-radius:1.5px;background:${irisPrimary};border:${isMinimal ? '1.5px' : '2px'} solid var(--map-pin-border);box-shadow:0 1px 4px rgba(var(--iris-rgb), 0.35);"></div>`,
         iconSize: [pinSize, pinSize],
         iconAnchor: [pinSize / 2, pinSize / 2],
       });
@@ -324,7 +324,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       if (!isMinimal) {
         const endIcon = L.divIcon({
           className: '',
-          html: `<div style="width:10px;height:10px;border-radius:2px;background:var(--map-pin-end);border:2px solid var(--on-iris);box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>`,
+          html: `<div style="width:10px;height:10px;border-radius:2px;background:var(--map-pin-end);border:2px solid var(--map-pin-border);box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>`,
           iconSize: [10, 10],
           iconAnchor: [5, 5],
         });

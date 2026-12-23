@@ -95,7 +95,11 @@
   --map-veil: linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.1) 55%, rgba(255,255,255,0) 100%);
   --header-bg: rgba(245, 245, 244, 0.84);
   --climb-footer-bg: #111318;
+  --climb-footer-ink: #f4f4f5;
+  --climb-footer-border: transparent;
   --map-pin-end: #111214;
+  --map-pin-border: #ffffff;
+  --promo-contour-opacity: 1;
   --danger: #e11d48;
   --danger-rgb: 225, 29, 72;
   /* Motion tokens (Emil Kowalski / aiforui.dev strong curves) */
@@ -116,14 +120,17 @@
   --bar-empty: #1c2029;
   --bar-idle: #323846;
   --iris: #7c85f2;
-  --iris-bright: #5861d6;
+  --iris-bright: #565ec9;
   --iris-soft: rgba(124, 133, 242, 0.16);
-  --iris-ink: #ffffff;
+  --iris-ink: #f1f2fd;
   --map-bg: #111318;
   --scrim: rgba(6, 7, 10, 0.84);
   --plate-shadow: none;
-  --iris-dim: #646ee0;
+  --iris-plate: #4a52b8;
+  --iris-dim: #6a72c8;
   --iris-rgb: 124, 133, 242;
+  --on-iris: #f1f2fd;
+  --on-iris-rgb: 241, 242, 253;
   --poster-bg: #111318;
   --poster-ink: #f4f4f5;
   --poster-ink-secondary: #a1a7b3;
@@ -131,7 +138,12 @@
   --poster-vignette: inset 0 0 36px rgba(0, 0, 0, 0.34);
   --map-veil: linear-gradient(90deg, rgba(17,19,24,0.38) 0%, rgba(17,19,24,0.16) 55%, rgba(17,19,24,0) 100%);
   --header-bg: rgba(9, 10, 12, 0.86);
-  --climb-footer-bg: #090a0c;
+  --climb-footer-bg: #1c202a;
+  --climb-footer-ink: #f1f2fd;
+  --climb-footer-border: #2c3240;
+  --map-pin-end: #eceef5;
+  --map-pin-border: #111318;
+  --promo-contour-opacity: 0.78;
   --danger: #fb7185;
   --danger-rgb: 251, 113, 133;
 }
@@ -166,7 +178,7 @@
 
   ::selection {
     background-color: var(--iris-bright);
-    color: #ffffff;
+    color: var(--on-iris);
   }
 
   button,

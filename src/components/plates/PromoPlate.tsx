@@ -40,7 +40,13 @@ export const PromoPlate = memo(function PromoPlate({ plateRef, isAnimating }: Pr
               }}
               aria-hidden="true"
             >
-              <g fill="none" stroke="var(--iris)" strokeLinecap="round" strokeLinejoin="round">
+              <g
+                fill="none"
+                stroke="var(--iris)"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ opacity: 'var(--promo-contour-opacity)' }}
+              >
                 {contours.map((c, idx) => (
                   <path
                     key={idx}

@@ -39,8 +39,12 @@ export const ClimbPlate = memo(function ClimbPlate({ plateRef, isAnimating, isLo
             </div>
 
             <div
-              className="relative z-10 -mx-4 -mb-4 px-4 py-3.5"
-              style={{ backgroundColor: 'var(--climb-footer-bg)', color: 'var(--on-iris)' }}
+              className="relative z-10 -mx-4 -mb-4 px-4 py-3.5 border-t"
+              style={{
+                backgroundColor: 'var(--climb-footer-bg)',
+                borderTopColor: 'var(--climb-footer-border)',
+                color: 'var(--climb-footer-ink)',
+              }}
             >
               <div className="font-din text-xl font-bold leading-none">
                 {isLoading ? '— m' : `${stats.totalElevationM.toLocaleString('en-US')} m`}
