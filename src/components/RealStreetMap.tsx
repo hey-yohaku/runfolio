@@ -25,8 +25,66 @@ const ESRI_LIGHT_GRAY_URL =
 const ESRI_DARK_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 const TILE_ATTR =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
 const ESRI_ATTR = '&copy; Esri';
+
+function clearLayerGroupCleanly(group: L.LayerGroup | null) {
+  if (!group) return;
+  group.eachLayer((layer) => {
+    layer.off();
+  });
+  group.clearLayers();
+}
+
+function syncMapSizeIfChanged(map: L.Map, el: HTMLDivElement | null) {
+  if (!el) return;
+  const w = el.clientWidth;
+  const h = el.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  const cur = map.getSize();
+  if (cur.x !== w || cur.y !== h) {
+    map.invalidateSize({ animate: false });
+  }
+}
+
+function syncAttributionLinksTabIndex(el: HTMLDivElement | null, interactive: boolean) {
+  if (!el) return;
+  const links = el.querySelectorAll<HTMLAnchorElement>('.leaflet-control-attribution a');
+  for (let i = 0; i < links.length; i++) {
+    links[i].tabIndex = interactive ? 0 : -1;
+  }
+}
+
+function hasSameBackgroundRoutes(
+  prevRuns: RunActivity[],
+  nextRuns: RunActivity[],
+  focusedRunId: string | null
+): boolean {
+  if (prevRuns === nextRuns) return true;
+  let i = 0;
+  let j = 0;
+  while (true) {
+    while (
+      i < prevRuns.length &&
+      (prevRuns[i].id === focusedRunId || !prevRuns[i].gpsPoints || prevRuns[i].gpsPoints.length < 2)
+    ) {
+      i++;
+    }
+    while (
+      j < nextRuns.length &&
+      (nextRuns[j].id === focusedRunId || !nextRuns[j].gpsPoints || nextRuns[j].gpsPoints.length < 2)
+    ) {
+      j++;
+    }
+    if (i >= prevRuns.length && j >= nextRuns.length) return true;
+    if (i >= prevRuns.length || j >= nextRuns.length) return false;
+    if (prevRuns[i].id !== nextRuns[j].id || prevRuns[i].gpsPoints !== nextRuns[j].gpsPoints) {
+      return false;
+    }
+    i++;
+    j++;
+  }
+}
 
 export const RealStreetMap = memo(function RealStreetMap({
   runs,
@@ -50,6 +108,8 @@ export const RealStreetMap = memo(function RealStreetMap({
   const ensureLayerRef = useRef<((which: 'light' | 'dark', opacity: number) => void) | null>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const focusLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const activeBoundsRef = useRef<L.LatLngBounds | null>(null);
@@ -105,7 +165,7 @@ export const RealStreetMap = memo(function RealStreetMap({
     focusLayerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+    const timer = window.setTimeout(() => syncMapSizeIfChanged(map, el), 120);
     let lastW = el.clientWidth;
     let lastH = el.clientHeight;
     let rafId = 0;
@@ -123,6 +183,7 @@ export const RealStreetMap = memo(function RealStreetMap({
         const b = activeBoundsRef.current;
         if (b && b.isValid()) {
           const { left, bottom, minimal } = paddingRef.current;
+          map.stop();
           map.fitBounds(b, {
             paddingTopLeft: [left, minimal ? 18 : 36],
             paddingBottomRight: [minimal ? 20 : 36, bottom],
@@ -138,6 +199,8 @@ export const RealStreetMap = memo(function RealStreetMap({
       window.clearTimeout(timer);
       if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      clearLayerGroupCleanly(baseLayerGroupRef.current);
+      clearLayerGroupCleanly(focusLayerGroupRef.current);
       lightLayerRef.current = null;
       darkLayerRef.current = null;
       ensureLayerRef.current = null;
@@ -145,6 +208,7 @@ export const RealStreetMap = memo(function RealStreetMap({
       lastFittedKeyRef.current = '';
       drawSignatureRef.current = '';
       drawnFocusedPointsRef.current = undefined;
+      map.stop();
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
@@ -161,8 +225,23 @@ export const RealStreetMap = memo(function RealStreetMap({
     if (!map) return;
 
     let cancelled = false;
+    let prewarmIdleId = 0;
+    let prewarmTimerId = 0;
+
+    const clearPrewarmSchedule = () => {
+      const w = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (prewarmIdleId && typeof w.cancelIdleCallback === 'function') {
+        w.cancelIdleCallback(prewarmIdleId);
+        prewarmIdleId = 0;
+      }
+      if (prewarmTimerId) {
+        window.clearTimeout(prewarmTimerId);
+        prewarmTimerId = 0;
+      }
+    };
 
     const teardown = () => {
+      clearPrewarmSchedule();
       for (const layer of [lightLayerRef.current, darkLayerRef.current]) {
         if (!layer) continue;
         layer.off();
@@ -190,12 +269,17 @@ export const RealStreetMap = memo(function RealStreetMap({
       layer.on('tileerror', () => {
         if (cancelled) return;
         tileErrors += 1;
-        if (tileErrors >= 4) setTileOffline(true);
+        if (tileErrors >= 4) {
+          setTileOffline((prev) => (prev ? prev : true));
+        }
       });
       layer.on('tileload', () => {
-        if (!cancelled) setTileOffline(false);
+        if (cancelled) return;
+        tileErrors = 0;
+        setTileOffline((prev) => (prev ? false : prev));
       });
       layer.addTo(map);
+      syncAttributionLinksTabIndex(containerRef.current, interactiveRef.current);
       return layer;
     };
 
@@ -209,12 +293,31 @@ export const RealStreetMap = memo(function RealStreetMap({
       if (!layer) {
         layer = createLayer(which);
         ref.current = layer;
-        // Warm the opposite theme's tiles once the visible set has finished loading
+        // Defer opposite-theme tile pre-warming until browser idle (skip under Save-Data)
         layer.once('load', () => {
           if (cancelled || mapRef.current !== map) return;
           const other: 'light' | 'dark' = which === 'dark' ? 'light' : 'dark';
           if (mapStyle !== 'minimal' && other === 'dark') return;
-          ensure(other, themeRef.current === other ? 1 : 0);
+          const saveData = Boolean(
+            (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+          );
+          if (saveData && themeRef.current !== other) return;
+
+          const warmOther = () => {
+            prewarmIdleId = 0;
+            prewarmTimerId = 0;
+            if (cancelled || mapRef.current !== map) return;
+            ensure(other, themeRef.current === other ? 1 : 0);
+          };
+          const w = window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+          };
+          clearPrewarmSchedule();
+          if (typeof w.requestIdleCallback === 'function') {
+            prewarmIdleId = w.requestIdleCallback(warmOther, { timeout: 2200 });
+          } else {
+            prewarmTimerId = window.setTimeout(warmOther, 600);
+          }
         });
       }
       layer.setOpacity(opacity);
@@ -248,6 +351,7 @@ export const RealStreetMap = memo(function RealStreetMap({
   }, [theme, tilesUnlocked]);
 
   useEffect(() => {
+    syncAttributionLinksTabIndex(containerRef.current, interactive);
     const map = mapRef.current;
     if (!map || !interactive) return;
     if (dragEnabled) {
@@ -280,15 +384,19 @@ export const RealStreetMap = memo(function RealStreetMap({
     const sameFocusPoints =
       drawnFocusedPointsRef.current === focusedGpsPoints ||
       ((drawnFocusedPointsRef.current?.length ?? 0) === 0 && (focusedGpsPoints?.length ?? 0) === 0);
-    if (drawSignatureRef.current === nextSig && sameFocusPoints && drawnRunsRef.current.length === runs.length && baseIds === '') {
+    if (
+      drawSignatureRef.current === nextSig &&
+      sameFocusPoints &&
+      hasSameBackgroundRoutes(drawnRunsRef.current, runs, focusedRunId)
+    ) {
       return;
     }
     drawSignatureRef.current = nextSig;
     drawnRunsRef.current = runs;
     drawnFocusedPointsRef.current = focusedGpsPoints;
 
-    baseGroup.clearLayers();
-    focusGroup.clearLayers();
+    clearLayerGroupCleanly(baseGroup);
+    clearLayerGroupCleanly(focusGroup);
 
     const hasFocus = Boolean(focusedRun);
 
@@ -376,7 +484,8 @@ export const RealStreetMap = memo(function RealStreetMap({
           lastFittedKeyRef.current = fitKey;
           map.whenReady(() => {
             if (mapRef.current !== map) return;
-            map.invalidateSize();
+            syncMapSizeIfChanged(map, containerRef.current);
+            map.stop();
             const prefersReduced =
               window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
             if (isMinimal) {
@@ -412,21 +521,30 @@ export const RealStreetMap = memo(function RealStreetMap({
       }
     } else if (allBounds.isValid()) {
       activeBoundsRef.current = allBounds;
-      const prefersReduced =
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-      if (prefersReduced) {
-        map.fitBounds(allBounds, {
-          paddingTopLeft: [leftPaddingPx, 30],
-          paddingBottomRight: [30, bottomPaddingPx],
-          animate: false,
-          maxZoom: 13,
-        });
-      } else {
-        map.flyToBounds(allBounds, {
-          paddingTopLeft: [leftPaddingPx, 30],
-          paddingBottomRight: [30, bottomPaddingPx],
-          duration: 0.7,
-          maxZoom: 13,
+      const fitKey = `all|${baseIds}|${leftPaddingPx}|${bottomPaddingPx}|${mapStyle}`;
+      if (lastFittedKeyRef.current !== fitKey) {
+        lastFittedKeyRef.current = fitKey;
+        map.whenReady(() => {
+          if (mapRef.current !== map) return;
+          syncMapSizeIfChanged(map, containerRef.current);
+          map.stop();
+          const prefersReduced =
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+          if (prefersReduced) {
+            map.fitBounds(allBounds, {
+              paddingTopLeft: [leftPaddingPx, 30],
+              paddingBottomRight: [30, bottomPaddingPx],
+              animate: false,
+              maxZoom: 13,
+            });
+          } else {
+            map.flyToBounds(allBounds, {
+              paddingTopLeft: [leftPaddingPx, 30],
+              paddingBottomRight: [30, bottomPaddingPx],
+              duration: 0.7,
+              maxZoom: 13,
+            });
+          }
         });
       }
     }

@@ -1,6 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  startTransition,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown } from 'lucide-react';
-import type { RunActivity } from '../types/run';
+import type { LatLngPoint, RunActivity } from '../types/run';
 import {
   RUN_TYPE_LABEL_ZH,
   formatDistance,
@@ -22,6 +32,15 @@ interface CircuitLogSectionProps {
 }
 
 type SortKey = 'date' | 'distance' | 'pace' | 'duration' | 'hr' | 'cadence' | 'elevation';
+
+const INITIAL_VISIBLE_COUNT = 24;
+const LOAD_MORE_BATCH = 40;
+const STROKE_COLOR = 'var(--iris)';
+
+const ROW_CONTAIN_STYLE: CSSProperties = {
+  contentVisibility: 'auto',
+  containIntrinsicSize: 'auto 73px',
+};
 
 function compareNullableNumber(
   aVal: number | undefined,
@@ -48,6 +67,279 @@ function inferRunTypeLabel(run: RunActivity): string {
   return '轻松跑';
 }
 
+// WeakMap caches keyed by polyline / run object identity: zero memory leaks, O(1) across sorts & pagination
+const thumbPathCache = new WeakMap<LatLngPoint[], string>();
+
+function getCachedThumbPath(points: LatLngPoint[] | undefined): string {
+  if (!points || points.length === 0) return '';
+  const hit = thumbPathCache.get(points);
+  if (hit !== undefined) return hit;
+  const d = projectGpsToSvgPath(points, 46, 32, 3.5).d;
+  thumbPathCache.set(points, d);
+  return d;
+}
+
+interface FormattedRowMeta {
+  dateDot: string;
+  weekday: string;
+  timeOfDay: string;
+  typeLabel: string;
+  shortLoc: string;
+  distanceLabel: string;
+  paceLabel: string;
+  durationLabel: string;
+}
+
+const formattedRowCache = new WeakMap<RunActivity, FormattedRowMeta>();
+
+function getFormattedRowMeta(run: RunActivity): FormattedRowMeta {
+  const hit = formattedRowCache.get(run);
+  if (hit) return hit;
+  const rawLoc = run.location || '';
+  const sepIdx = rawLoc.indexOf(' · ');
+  const shortLoc = (sepIdx >= 0 ? rawLoc.slice(0, sepIdx) : rawLoc).trim();
+  const meta: FormattedRowMeta = {
+    dateDot: (run.date || '').replace(/-/g, '.'),
+    weekday: formatWeekdayZh(run.date || ''),
+    timeOfDay: formatTimeOfDay(run.startedAt || ''),
+    typeLabel: inferRunTypeLabel(run),
+    shortLoc,
+    distanceLabel: formatDistance(run.distanceKm, 2),
+    paceLabel: formatPace(run.paceSecPerKm),
+    durationLabel: formatDurationClock(run.durationSec),
+  };
+  formattedRowCache.set(run, meta);
+  return meta;
+}
+
+function isDescendingByStartedAt(runs: RunActivity[]): boolean {
+  for (let i = 1; i < runs.length; i++) {
+    if (runs[i].startedAt > runs[i - 1].startedAt) return false;
+  }
+  return true;
+}
+
+const EMPTY_THUMB_LINE = (
+  <line
+    x1="10"
+    y1="16"
+    x2="36"
+    y2="16"
+    stroke={STROKE_COLOR}
+    strokeWidth="1.8"
+    strokeDasharray="3 3"
+    strokeLinecap="round"
+    opacity="0.45"
+  />
+);
+
+const ArchiveRunRow = memo(function ArchiveRunRow({ run }: { run: RunActivity }) {
+  const svgPath = getCachedThumbPath(run.thumb ?? run.gpsPoints);
+  const {
+    dateDot,
+    weekday,
+    timeOfDay,
+    typeLabel,
+    shortLoc,
+    distanceLabel,
+    paceLabel,
+    durationLabel,
+  } = getFormattedRowMeta(run);
+
+  return (
+    <div
+      style={ROW_CONTAIN_STYLE}
+      className="transition-colors motion-reduce:transition-none hover:bg-[var(--surface-hover)]"
+    >
+      {/* Desktop Row */}
+      <div className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-4">
+        {/* Col 1: Date / Time */}
+        <div className="min-w-0">
+          <div className="font-din text-sm font-bold leading-snug whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+            {dateDot}
+          </div>
+          <div className="mt-0.5 text-xs leading-snug whitespace-nowrap" style={{ color: 'var(--ink-muted)' }}>
+            <span className="font-cjk">{weekday}</span>{' '}
+            <span className="font-din">{timeOfDay}</span>
+          </div>
+        </div>
+
+        {/* Col 2: Activity (Rounded Mini Route Box + Title & Category/Location) */}
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div
+            className="w-14 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
+            style={{
+              backgroundColor: 'var(--surface-subtle)',
+              borderColor: 'var(--line)',
+            }}
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 46 32" className="w-11 h-8 overflow-visible">
+              {svgPath ? (
+                <path
+                  d={svgPath}
+                  fill="none"
+                  stroke={STROKE_COLOR}
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : (
+                EMPTY_THUMB_LINE
+              )}
+            </svg>
+          </div>
+
+          <div className="min-w-0">
+            <div className="text-sm font-cjk font-bold truncate leading-snug" style={{ color: 'var(--ink)' }}>
+              {run.title}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-xs font-cjk min-w-0" style={{ color: 'var(--ink-muted)' }}>
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--ink-muted)', opacity: 0.7 }}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {typeLabel}
+                {shortLoc ? ` · ${shortLoc}` : ''}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Col 3: Distance */}
+        <div className="text-right font-din text-sm font-bold whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+          {distanceLabel} km
+        </div>
+
+        {/* Col 4: Pace */}
+        <div className="text-right font-din text-sm font-medium whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+          {paceLabel}
+        </div>
+
+        {/* Col 5: Duration */}
+        <div className="text-right font-din text-sm whitespace-nowrap" style={{ color: 'var(--ink-secondary)' }}>
+          {durationLabel}
+        </div>
+
+        {/* Col 6: Heart Rate */}
+        <div className="text-right font-din text-sm font-medium whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+          {run.avgHr ?? '—'}
+        </div>
+
+        {/* Col 7: Cadence */}
+        <div className="text-right font-din text-sm font-medium whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+          {run.cadence ?? '—'}
+        </div>
+
+        {/* Col 8: Elevation */}
+        <div className="text-right font-din text-sm whitespace-nowrap" style={{ color: 'var(--ink-secondary)' }}>
+          {run.elevationGainM !== undefined ? `${run.elevationGainM}m` : '—'}
+        </div>
+      </div>
+
+      {/* Mobile & Tablet Row: Clean 3-Line Structure (Zero Crushed Columns or Orphan Wraps) */}
+      <div className="min-[1100px]:hidden px-4 sm:px-6 py-3.5 flex items-center gap-3 sm:gap-4">
+        <div
+          className="w-12 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
+          style={{
+            backgroundColor: 'var(--surface-subtle)',
+            borderColor: 'var(--line)',
+          }}
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 46 32" className="w-10 h-7 overflow-visible">
+            {svgPath ? (
+              <path
+                d={svgPath}
+                fill="none"
+                stroke={STROKE_COLOR}
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : (
+              EMPTY_THUMB_LINE
+            )}
+          </svg>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2 min-w-0">
+            <span className="text-sm font-cjk font-bold truncate min-w-0" style={{ color: 'var(--ink)' }}>
+              {run.title}
+            </span>
+            <span className="font-din text-sm font-bold shrink-0 whitespace-nowrap" style={{ color: 'var(--ink)' }}>
+              {distanceLabel} km
+            </span>
+          </div>
+
+          <div className="mt-1 flex items-center justify-between gap-2 text-xs min-w-0">
+            <span className="truncate min-w-0" style={{ color: 'var(--ink-muted)' }}>
+              <span className="font-din">{dateDot}</span>{' '}
+              <span className="font-din">{timeOfDay}</span>
+              <span className="mx-1">·</span>
+              <span className="font-cjk">{typeLabel}</span>
+            </span>
+            <span className="font-din shrink-0 font-medium whitespace-nowrap" style={{ color: 'var(--ink-secondary)' }}>
+              {paceLabel}
+              <span className="mx-1.5 opacity-50">·</span>
+              {durationLabel}
+            </span>
+          </div>
+
+          {(run.avgHr || run.cadence || run.elevationGainM !== undefined) && (
+            <div
+              className="mt-0.5 flex items-center gap-3 text-[11px] font-din whitespace-nowrap"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              {run.avgHr && <span>HR {run.avgHr}</span>}
+              {run.cadence && <span>{run.cadence} spm</span>}
+              {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const LOADING_SKELETON_ROWS = (
+  <div
+    className="divide-y rounded-b-[5px] overflow-hidden"
+    style={{ borderColor: 'var(--line)' }}
+    aria-busy="true"
+    aria-label="正在加载跑步记录"
+  >
+    {Array.from({ length: 4 }).map((_, idx) => (
+      <div
+        key={idx}
+        className="px-4 sm:max-[1100px]:px-6 min-[1100px]:px-7 py-4 flex items-center gap-4"
+      >
+        <div
+          className="w-12 h-11 rounded-[6px] shrink-0"
+          style={{ backgroundColor: 'var(--surface-subtle)' }}
+        />
+        <div className="flex-1 flex flex-col gap-2">
+          <div
+            className="h-3.5 w-36 rounded-[3px]"
+            style={{ backgroundColor: 'var(--surface-subtle)' }}
+          />
+          <div
+            className="h-3 w-24 rounded-[3px]"
+            style={{ backgroundColor: 'var(--surface-subtle)' }}
+          />
+        </div>
+        <div
+          className="h-4 w-16 rounded-[3px] shrink-0"
+          style={{ backgroundColor: 'var(--surface-subtle)' }}
+        />
+      </div>
+    ))}
+  </div>
+);
+
 export const CircuitLogSection = memo(function CircuitLogSection({
   years,
   selectedYear,
@@ -57,14 +349,17 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   isLoading = false,
   isDemo = false,
 }: CircuitLogSectionProps) {
-  const [visibleCount, setVisibleCount] = useState(12);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
+  const [autoStream, setAutoStream] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('date');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
+  const listboxId = useId();
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const yearOptions = useMemo(
     () => (years.length > 1 ? ['ALL', ...years] : [...years]),
@@ -72,7 +367,12 @@ export const CircuitLogSection = memo(function CircuitLogSection({
   );
 
   useEffect(() => {
-    setVisibleCount(12);
+    optionRefs.current.length = yearOptions.length;
+  }, [yearOptions.length]);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
+    setAutoStream(false);
   }, [resetKey ?? selectedYear]);
 
   // Focus the currently selected year option when opening the dropdown for smooth keyboard navigation
@@ -123,20 +423,28 @@ export const CircuitLogSection = memo(function CircuitLogSection({
     };
   }, [dropdownOpen, yearOptions.length]);
 
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
-    } else {
-      setSortKey(key);
-      setSortDir(key === 'pace' ? 'asc' : 'desc');
-    }
-  };
+  const handleSort = useCallback((key: SortKey) => {
+    startTransition(() => {
+      setSortKey((prevKey) => {
+        if (prevKey === key) {
+          setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+          return prevKey;
+        }
+        setSortDir(key === 'pace' ? 'asc' : 'desc');
+        return key;
+      });
+    });
+  }, []);
 
   const sortedRuns = useMemo(() => {
+    if (runs.length <= 1) return runs;
+    if (sortKey === 'date' && isDescendingByStartedAt(runs)) {
+      return sortDir === 'desc' ? runs : [...runs].reverse();
+    }
     return [...runs].sort((a, b) => {
       switch (sortKey) {
         case 'date': {
-          const diff = a.startedAt.localeCompare(b.startedAt);
+          const diff = a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0;
           return sortDir === 'desc' ? -diff : diff;
         }
         case 'distance':
@@ -159,15 +467,38 @@ export const CircuitLogSection = memo(function CircuitLogSection({
     });
   }, [runs, sortKey, sortDir]);
 
-  const shown = useMemo(() => sortedRuns.slice(0, visibleCount), [sortedRuns, visibleCount]);
-  const routeSvgById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const run of shown) {
-      map.set(run.id, projectGpsToSvgPath(run.thumb ?? run.gpsPoints, 46, 32, 3.5).d);
-    }
-    return map;
-  }, [shown]);
-  const strokeColor = 'var(--iris)';
+  const shown = useMemo(
+    () => (visibleCount >= sortedRuns.length ? sortedRuns : sortedRuns.slice(0, visibleCount)),
+    [sortedRuns, visibleCount]
+  );
+
+  const hasMore = shown.length < sortedRuns.length;
+
+  // Once the visitor taps "加载更多" once, IntersectionObserver smoothly streams subsequent batches on scroll
+  useEffect(() => {
+    if (!autoStream || !hasMore || typeof IntersectionObserver === 'undefined') return;
+    const el = loadMoreSentinelRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          startTransition(() => {
+            setVisibleCount((n) => Math.min(sortedRuns.length, n + LOAD_MORE_BATCH));
+          });
+        }
+      },
+      { rootMargin: '360px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [autoStream, hasMore, sortedRuns.length, shown.length]);
+
+  const handleLoadMore = useCallback(() => {
+    setAutoStream(true);
+    startTransition(() => {
+      setVisibleCount((n) => Math.min(sortedRuns.length, n + LOAD_MORE_BATCH));
+    });
+  }, [sortedRuns.length]);
 
   const renderSortHeader = (
     key: SortKey,
@@ -183,7 +514,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
         aria-pressed={active}
         aria-label={`按${label}排序，${stateLabel}`}
         onClick={() => handleSort(key)}
-        className={`inline-flex items-center gap-1 text-xs font-cjk font-medium cursor-pointer transition-colors hover:text-[var(--ink)] ${
+        className={`-my-2 py-2 px-1 -mx-1 rounded-[3px] inline-flex items-center gap-1 text-xs font-cjk font-medium cursor-pointer transition-[scale,color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:text-[var(--ink)] active:scale-[0.97] ${
           align === 'right' ? 'justify-end ml-auto' : 'justify-start'
         }`}
         style={{ color: active ? 'var(--ink)' : 'var(--ink-secondary)' }}
@@ -200,7 +531,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
       className="w-full px-4 sm:px-6 pb-8 scroll-mt-[calc(4rem+env(safe-area-inset-top,0px))]"
     >
       <div
-        className="mx-auto w-full max-[639px]:max-w-[460px] sm:max-[1099px]:max-w-[680px] min-[1100px]:max-w-[1060px] rounded-[5px] border"
+        className="mx-auto w-full max-sm:max-w-[460px] sm:max-[1100px]:max-w-[680px] min-[1100px]:max-w-[1060px] rounded-[5px] border"
         style={{
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--line)',
@@ -209,7 +540,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
       >
         {/* Clean single-row Header + Exact-Width Year Dropdown */}
         <div
-          className="relative z-20 px-4 py-4 sm:max-[1099px]:px-6 min-[1100px]:px-7 sm:py-5 border-b flex items-center justify-between gap-3 rounded-t-[5px]"
+          className="relative z-20 px-4 py-4 sm:max-[1100px]:px-6 min-[1100px]:px-7 sm:py-5 border-b flex items-center justify-between gap-3 rounded-t-[5px]"
           style={{ borderColor: 'var(--line)' }}
         >
           <div className="flex flex-wrap items-baseline gap-3 min-w-0">
@@ -229,16 +560,23 @@ export const CircuitLogSection = memo(function CircuitLogSection({
             )}
           </div>
 
-          {/* Compact Year Dropdown: menu width matches trigger width exactly */}
+          {/* Compact Year Dropdown: menu width matches trigger width, >=44px mobile touch height */}
           <div ref={dropdownRef} className="relative w-[88px] shrink-0">
             <button
               ref={triggerRef}
               type="button"
               aria-haspopup="listbox"
               aria-expanded={dropdownOpen}
+              aria-controls={dropdownOpen ? listboxId : undefined}
               aria-label="按年份筛选活动"
               onClick={() => setDropdownOpen((open) => !open)}
-              className="w-full min-h-[36px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
+              onKeyDown={(e) => {
+                if (!dropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                  e.preventDefault();
+                  setDropdownOpen(true);
+                }
+              }}
+              className="w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[36px] px-2.5 rounded-[4px] border flex items-center justify-between gap-1.5 text-xs font-semibold cursor-pointer transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 backgroundColor: 'var(--surface-subtle)',
                 borderColor: dropdownOpen ? 'var(--iris)' : 'var(--line-strong)',
@@ -249,7 +587,8 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                 {selectedYear === 'ALL' ? '全部' : selectedYear}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] ${
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
                   dropdownOpen ? 'rotate-180' : ''
                 }`}
                 style={{ color: 'var(--ink-secondary)' }}
@@ -258,6 +597,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
 
             {dropdownOpen && (
               <div
+                id={listboxId}
                 role="listbox"
                 aria-label="选择年份"
                 className="popover-menu absolute left-0 top-[calc(100%+3px)] w-full z-30 p-0.5 rounded-[4px] border flex flex-col"
@@ -277,14 +617,17 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                       }}
                       type="button"
                       role="option"
+                      tabIndex={active ? 0 : -1}
                       aria-selected={active}
                       onClick={() => {
                         onYearChange(yr);
                         setDropdownOpen(false);
                         triggerRef.current?.focus();
                       }}
-                      className={`w-full min-h-[34px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 ${
-                        active ? '' : 'hover:bg-[var(--surface-hover)]'
+                      className={`w-full max-[1100px]:min-h-[44px] min-[1100px]:min-h-[34px] px-2 rounded-[3px] flex items-center justify-between text-xs font-semibold cursor-pointer transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:-outline-offset-2 ${
+                        active
+                          ? 'focus-visible:outline-[var(--on-iris)]'
+                          : 'hover:bg-[var(--surface-hover)]'
                       }`}
                       style={{
                         backgroundColor: active ? 'var(--iris-bright)' : 'transparent',
@@ -294,7 +637,7 @@ export const CircuitLogSection = memo(function CircuitLogSection({
                       <span className={yr === 'ALL' ? 'font-cjk' : 'font-din'}>
                         {yr === 'ALL' ? '全部' : yr}
                       </span>
-                      {active && <Check className="w-3 h-3 shrink-0" />}
+                      {active && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                     </button>
                   );
                 })}
@@ -321,40 +664,9 @@ export const CircuitLogSection = memo(function CircuitLogSection({
           <div className="flex justify-end">{renderSortHeader('elevation', '爬升')}</div>
         </div>
 
-        {/* Loading Placeholders, Empty State, or Run Rows */}
+        {/* Loading Placeholders, Empty State, or Memoized Run Rows */}
         {isLoading ? (
-          <div
-            className="divide-y rounded-b-[5px] overflow-hidden"
-            style={{ borderColor: 'var(--line)' }}
-            aria-busy="true"
-            aria-label="正在加载跑步记录"
-          >
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="px-4 sm:max-[1099px]:px-6 min-[1100px]:px-7 py-4 flex items-center gap-4"
-              >
-                <div
-                  className="w-12 h-11 rounded-[6px] shrink-0"
-                  style={{ backgroundColor: 'var(--surface-subtle)' }}
-                />
-                <div className="flex-1 flex flex-col gap-2">
-                  <div
-                    className="h-3.5 w-36 rounded-[3px]"
-                    style={{ backgroundColor: 'var(--surface-subtle)' }}
-                  />
-                  <div
-                    className="h-3 w-24 rounded-[3px]"
-                    style={{ backgroundColor: 'var(--surface-subtle)' }}
-                  />
-                </div>
-                <div
-                  className="h-4 w-16 rounded-[3px] shrink-0"
-                  style={{ backgroundColor: 'var(--surface-subtle)' }}
-                />
-              </div>
-            ))}
-          </div>
+          LOADING_SKELETON_ROWS
         ) : shown.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-cjk m-0" style={{ color: 'var(--ink-secondary)' }}>
@@ -363,207 +675,31 @@ export const CircuitLogSection = memo(function CircuitLogSection({
           </div>
         ) : (
           <div className="divide-y rounded-b-[5px] overflow-hidden" style={{ borderColor: 'var(--line)' }}>
-            {shown.map((run) => {
-              const svgPath = routeSvgById.get(run.id) ?? '';
-              const dateDot = run.date.replace(/-/g, '.');
-              const weekday = formatWeekdayZh(run.date);
-              const timeOfDay = formatTimeOfDay(run.startedAt);
-              const typeLabel = inferRunTypeLabel(run);
-              const shortLoc = run.location.split(' · ')[0].trim();
-
-              return (
-                <div
-                  key={run.id}
-                  className="transition-colors hover:bg-[var(--surface-hover)]"
-                >
-                  {/* Desktop Row */}
-                  <div className="hidden min-[1100px]:grid grid-cols-[148px_minmax(0,1fr)_96px_74px_82px_66px_66px_66px] gap-4 items-center px-7 py-4">
-                    {/* Col 1: Date / Time */}
-                    <div className="min-w-0">
-                      <div className="font-din text-sm font-bold leading-snug" style={{ color: 'var(--ink)' }}>
-                        {dateDot}
-                      </div>
-                      <div className="mt-0.5 text-xs leading-snug" style={{ color: 'var(--ink-muted)' }}>
-                        <span className="font-cjk">{weekday}</span>{' '}
-                        <span className="font-din">{timeOfDay}</span>
-                      </div>
-                    </div>
-
-                    {/* Col 2: Activity (Rounded Mini Route Box + Title & Category/Location) */}
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div
-                        className="w-14 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
-                        style={{
-                          backgroundColor: 'var(--surface-subtle)',
-                          borderColor: 'var(--line)',
-                        }}
-                        aria-hidden="true"
-                      >
-                        <svg viewBox="0 0 46 32" className="w-11 h-8 overflow-visible">
-                          {svgPath ? (
-                            <path
-                              d={svgPath}
-                              fill="none"
-                              stroke={strokeColor}
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          ) : (
-                            <line
-                              x1="10"
-                              y1="16"
-                              x2="36"
-                              y2="16"
-                              stroke={strokeColor}
-                              strokeWidth="1.8"
-                              strokeDasharray="3 3"
-                              strokeLinecap="round"
-                              opacity="0.45"
-                            />
-                          )}
-                        </svg>
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="text-sm font-cjk font-bold truncate leading-snug" style={{ color: 'var(--ink)' }}>
-                          {run.title}
-                        </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-xs font-cjk truncate" style={{ color: 'var(--ink-muted)' }}>
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: 'var(--ink-muted)', opacity: 0.7 }}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">
-                            {typeLabel}
-                            {shortLoc ? ` · ${shortLoc}` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Col 3: Distance */}
-                    <div className="text-right font-din text-sm font-bold" style={{ color: 'var(--ink)' }}>
-                      {formatDistance(run.distanceKm, 2)} km
-                    </div>
-
-                    {/* Col 4: Pace */}
-                    <div className="text-right font-din text-sm font-medium" style={{ color: 'var(--ink)' }}>
-                      {formatPace(run.paceSecPerKm)}
-                    </div>
-
-                    {/* Col 5: Duration */}
-                    <div className="text-right font-din text-sm" style={{ color: 'var(--ink-secondary)' }}>
-                      {formatDurationClock(run.durationSec)}
-                    </div>
-
-                    {/* Col 6: Heart Rate */}
-                    <div className="text-right font-din text-sm font-medium" style={{ color: 'var(--ink)' }}>
-                      {run.avgHr ?? '—'}
-                    </div>
-
-                    {/* Col 7: Cadence */}
-                    <div className="text-right font-din text-sm font-medium" style={{ color: 'var(--ink)' }}>
-                      {run.cadence ?? '—'}
-                    </div>
-
-                    {/* Col 8: Elevation */}
-                    <div className="text-right font-din text-sm" style={{ color: 'var(--ink-secondary)' }}>
-                      {run.elevationGainM !== undefined ? `${run.elevationGainM}m` : '—'}
-                    </div>
-                  </div>
-
-                  {/* Mobile & Tablet Row: Clean 3-Line Structure (Zero Crushed Columns or Orphan Wraps) */}
-                  <div className="min-[1100px]:hidden px-4 sm:px-6 py-3.5 flex items-center gap-3 sm:gap-4">
-                    <div
-                      className="w-12 h-11 rounded-[6px] border shrink-0 flex items-center justify-center"
-                      style={{
-                        backgroundColor: 'var(--surface-subtle)',
-                        borderColor: 'var(--line)',
-                      }}
-                      aria-hidden="true"
-                    >
-                      <svg viewBox="0 0 46 32" className="w-10 h-7 overflow-visible">
-                        {svgPath ? (
-                          <path
-                            d={svgPath}
-                            fill="none"
-                            stroke={strokeColor}
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        ) : (
-                          <line
-                            x1="10"
-                            y1="16"
-                            x2="36"
-                            y2="16"
-                            stroke={strokeColor}
-                            strokeWidth="1.8"
-                            strokeDasharray="3 3"
-                            strokeLinecap="round"
-                            opacity="0.45"
-                          />
-                        )}
-                      </svg>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-sm font-cjk font-bold truncate" style={{ color: 'var(--ink)' }}>
-                          {run.title}
-                        </span>
-                        <span className="font-din text-sm font-bold shrink-0" style={{ color: 'var(--ink)' }}>
-                          {formatDistance(run.distanceKm, 2)} km
-                        </span>
-                      </div>
-
-                      <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate" style={{ color: 'var(--ink-muted)' }}>
-                          <span className="font-din">{dateDot}</span>{' '}
-                          <span className="font-din">{timeOfDay}</span>
-                          <span className="mx-1">·</span>
-                          <span className="font-cjk">{typeLabel}</span>
-                        </span>
-                        <span className="font-din shrink-0 font-medium" style={{ color: 'var(--ink-secondary)' }}>
-                          {formatPace(run.paceSecPerKm)}
-                          <span className="mx-1.5 opacity-50">·</span>
-                          {formatDurationClock(run.durationSec)}
-                        </span>
-                      </div>
-
-                      {(run.avgHr || run.cadence || run.elevationGainM !== undefined) && (
-                        <div
-                          className="mt-0.5 flex items-center gap-3 text-[11px] font-din"
-                          style={{ color: 'var(--ink-muted)' }}
-                        >
-                          {run.avgHr && <span>HR {run.avgHr}</span>}
-                          {run.cadence && <span>{run.cadence} spm</span>}
-                          {run.elevationGainM !== undefined && <span>+{run.elevationGainM}m</span>}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {shown.map((run) => (
+              <ArchiveRunRow key={run.id} run={run} />
+            ))}
           </div>
         )}
 
-        {shown.length < sortedRuns.length && (
-          <div className="p-5 text-center border-t" style={{ borderColor: 'var(--line)' }}>
+        {hasMore && (
+          <div
+            ref={loadMoreSentinelRef}
+            className="p-5 text-center border-t"
+            style={{ borderColor: 'var(--line)' }}
+          >
             <button
               type="button"
-              onClick={() => setVisibleCount((n) => n + 15)}
-              className="min-h-[42px] px-5 rounded-[4px] border text-xs font-cjk font-semibold cursor-pointer transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[var(--surface-hover)] active:scale-[0.97]"
+              onClick={handleLoadMore}
+              className="min-h-[44px] px-5 rounded-[4px] border inline-flex items-center justify-center gap-2 text-xs font-cjk font-semibold cursor-pointer transition-[scale,background-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:active:scale-100 hover:bg-[var(--surface-hover)] active:scale-[0.97]"
               style={{
                 borderColor: 'var(--line-strong)',
                 color: 'var(--ink)',
               }}
             >
-              加载更多
+              <span>加载更多</span>
+              <span className="font-din font-medium" style={{ color: 'var(--ink-muted)' }}>
+                {shown.length} / {sortedRuns.length}
+              </span>
             </button>
           </div>
         )}

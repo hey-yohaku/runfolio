@@ -21,6 +21,23 @@ interface GarminActivityRecord {
   note?: string;
 }
 
+const EMPTY_GPS_POINTS: LatLngPoint[] = [];
+
+function extractPaceSplits(
+  rawSplits: GarminActivityRecord['splits']
+): number[] | undefined {
+  if (!Array.isArray(rawSplits) || rawSplits.length === 0) return undefined;
+  const out: number[] = [];
+  for (let i = 0; i < rawSplits.length; i++) {
+    const s = rawSplits[i];
+    const paceSec = typeof s === 'number' ? s : s?.paceSec;
+    if (typeof paceSec === 'number' && Number.isFinite(paceSec) && paceSec > 0) {
+      out.push(paceSec);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
   const startedAt = item.date || new Date().toISOString().slice(0, 19);
   const isoDate = startedAt.slice(0, 10);
@@ -51,13 +68,9 @@ function adaptGarminActivity(item: GarminActivityRecord): RunActivity {
     runType: item.type,
     city,
     location,
-    gpsPoints: Array.isArray(item.route) ? item.route : [],
-    thumb: Array.isArray(item.thumb) ? item.thumb : undefined,
-    paceSplits: Array.isArray(item.splits)
-      ? item.splits
-          .map((s) => (typeof s === 'number' ? s : s?.paceSec))
-          .filter((n): n is number => Number.isFinite(n) && n > 0)
-      : undefined,
+    gpsPoints: Array.isArray(item.route) && item.route.length > 0 ? item.route : EMPTY_GPS_POINTS,
+    thumb: Array.isArray(item.thumb) && item.thumb.length > 0 ? item.thumb : undefined,
+    paceSplits: extractPaceSplits(item.splits),
     storyNote: item.note?.trim() || undefined,
     source: 'garmin',
   };
@@ -74,11 +87,24 @@ async function fetchRunsDataset(): Promise<RunsDataset> {
       if (!res.ok) continue;
       const raw = (await res.json()) as GarminActivityRecord[];
       if (!Array.isArray(raw) || raw.length === 0) continue;
-      const runs = raw
-        .filter((a) => a && Number(a.distanceKm) > 0)
-        .map(adaptGarminActivity)
-        .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+
+      const runs: RunActivity[] = [];
+      let isSortedDesc = true;
+      for (let i = 0; i < raw.length; i++) {
+        const item = raw[i];
+        if (!item || !(Number(item.distanceKm) > 0)) continue;
+        const adapted = adaptGarminActivity(item);
+        if (runs.length > 0 && adapted.startedAt > runs[runs.length - 1].startedAt) {
+          isSortedDesc = false;
+        }
+        runs.push(adapted);
+      }
+
       if (runs.length === 0) continue;
+      if (!isSortedDesc) {
+        runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+      }
+
       return {
         version: 2,
         athlete: 'Gavin',
