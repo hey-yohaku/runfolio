@@ -42,30 +42,29 @@ export const RunTicketPlate = memo(function RunTicketPlate({
   return (
           <div
             ref={plateRef}
-            style={{
-              filter:
-                theme === 'light'
-                  ? 'drop-shadow(0 0 0.6px var(--line-strong)) drop-shadow(0 1px 2px rgba(16, 24, 40, 0.05))'
-                  : 'drop-shadow(0 0 0.6px var(--line-strong)) drop-shadow(0 0 0.6px var(--line))',
-            }}
             className="order-2 col-span-2 sm:order-4 sm:col-span-2 min-[1100px]:order-none min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[410px] min-[1100px]:w-[736px] min-[1100px]:h-[176px] relative"
           >
+            {/* Inner card uses normal border + shadow (no outer filter:drop-shadow / clip-path)
+                so iOS Safari never caches a stale light-mode or skeleton GPU bitmap across theme
+                toggles, async loading transitions, or scrolling. */}
             <div
               style={{
                 backgroundColor: 'var(--surface)',
+                borderColor: 'var(--line)',
+                boxShadow: 'var(--plate-shadow)',
               }}
-              className="plate-ticket-notch relative w-full h-full rounded-[4px] border-0 overflow-hidden grid grid-cols-1 sm:grid-cols-12"
+              className="relative w-full h-full rounded-[4px] border overflow-hidden grid grid-cols-1 sm:grid-cols-12"
             >
               {/* Mobile (<640px): Tip-to-tip Horizontal Perforated Periwinkle Tear Seam connecting left & right V-notches */}
               <div
-                className="sm:hidden pointer-events-none absolute left-[10px] right-[10px] top-[204px] -translate-y-1/2 z-30 border-t-[1.5px] border-dashed"
+                className="sm:hidden pointer-events-none absolute left-[10px] right-[10px] top-[203px] -translate-y-1/2 z-30 border-t-[1.5px] border-dashed"
                 style={{ borderColor: 'var(--iris)' }}
                 aria-hidden="true"
               />
 
               {/* Tablet/Desktop (≥640px): Tip-to-tip Vertical Perforated Periwinkle Tear Seam connecting top & bottom V-notches */}
               <div
-                className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-[14px] bottom-[14px] z-30 border-l-[1.5px] border-dashed"
+                className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-[13px] bottom-[13px] z-30 border-l-[1.5px] border-dashed"
                 style={{ borderColor: 'var(--iris)' }}
                 aria-hidden="true"
               />
@@ -97,13 +96,12 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                   </Suspense>
                 </div>
 
-                {/* Streamlined 2-Layer Progressive Blur over live street blocks */}
+                {/* Single lightweight left-56% Progressive Blur strip for smooth mobile Safari compositing */}
                 <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
-                  <div className="map-progressive-layer map-pblur-1" />
-                  <div className="map-progressive-layer map-pblur-2" />
+                  <div className="map-progressive-blur" />
                   {/* Whisper-light theme-aware veil so blurred map blocks clearly show through while text stays crisp */}
                   <div
-                    className="absolute inset-y-0 left-0 w-[52%]"
+                    className="absolute inset-y-0 left-0 w-[56%]"
                     style={{ background: 'var(--map-veil)' }}
                   />
                 </div>
@@ -223,6 +221,7 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                             aria-label={`${run.date} ${run.title} ${formatDistance(run.distanceKm, 1)}公里`}
                             title={`${run.date} · ${run.title}`}
                             onPointerEnter={() => onPrefetchRun?.(run.id)}
+                            onTouchStart={() => onPrefetchRun?.(run.id)}
                             onFocus={() => onPrefetchRun?.(run.id)}
                             onClick={() => onSelectRecentRun(run)}
                             className={`flex-1 max-w-[46px] h-12 rounded-[4px] flex flex-col items-center justify-center gap-1 cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] ${
@@ -297,6 +296,41 @@ export const RunTicketPlate = memo(function RunTicketPlate({
                 </div>
               </div>
             </div>
+
+            {/* Crisp vector V-notch cutouts overlaid on the border (replaces clip-path + filter:drop-shadow
+                to avoid iOS Safari stale compositing textures during theme switch / async data load). */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 11 20"
+              className="sm:hidden pointer-events-none absolute left-0 top-[194px] w-[11px] h-[20px] z-30"
+            >
+              <polygon points="0,0 1,0 11,10 1,20 0,20" fill="var(--bg)" />
+              <path d="M 1 0 L 11 10 L 1 20" fill="none" stroke="var(--line)" strokeWidth="1" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 11 20"
+              className="sm:hidden pointer-events-none absolute right-0 top-[194px] w-[11px] h-[20px] z-30"
+            >
+              <polygon points="11,0 10,0 0,10 10,20 11,20" fill="var(--bg)" />
+              <path d="M 10 0 L 0 10 L 10 20" fill="none" stroke="var(--line)" strokeWidth="1" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 15"
+              className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-0 w-[28px] h-[15px] z-30"
+            >
+              <polygon points="0,0 28,0 28,1 14,15 0,1" fill="var(--bg)" />
+              <path d="M 0 1 L 14 15 L 28 1" fill="none" stroke="var(--line)" strokeWidth="1" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 15"
+              className="hidden sm:block pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-0 w-[28px] h-[15px] z-30"
+            >
+              <polygon points="0,15 28,15 28,14 14,0 0,14" fill="var(--bg)" />
+              <path d="M 0 14 L 14 0 L 28 14" fill="none" stroke="var(--line)" strokeWidth="1" />
+            </svg>
           </div>
   );
 });

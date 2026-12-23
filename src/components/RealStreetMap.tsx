@@ -106,29 +106,45 @@ export const RealStreetMap = memo(function RealStreetMap({
     mapRef.current = map;
 
     const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+    let lastW = el.clientWidth;
+    let lastH = el.clientHeight;
+    let rafId = 0;
     const ro = new ResizeObserver(() => {
-      map.invalidateSize({ animate: false });
-      const b = activeBoundsRef.current;
-      if (b && b.isValid()) {
-        const { left, bottom, minimal } = paddingRef.current;
-        map.fitBounds(b, {
-          paddingTopLeft: [left, minimal ? 18 : 36],
-          paddingBottomRight: [minimal ? 20 : 36, bottom],
-          animate: false,
-          maxZoom: 15,
-        });
-      }
+      const nextW = el.clientWidth;
+      const nextH = el.clientHeight;
+      if (nextW === lastW && nextH === lastH) return;
+      lastW = nextW;
+      lastH = nextH;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (mapRef.current !== map) return;
+        map.invalidateSize({ animate: false });
+        const b = activeBoundsRef.current;
+        if (b && b.isValid()) {
+          const { left, bottom, minimal } = paddingRef.current;
+          map.fitBounds(b, {
+            paddingTopLeft: [left, minimal ? 18 : 36],
+            paddingBottomRight: [minimal ? 20 : 36, bottom],
+            animate: false,
+            maxZoom: 15,
+          });
+        }
+      });
     });
     ro.observe(el);
 
     return () => {
       window.clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       lightLayerRef.current = null;
       darkLayerRef.current = null;
       ensureLayerRef.current = null;
       activeBoundsRef.current = null;
       lastFittedKeyRef.current = '';
+      drawSignatureRef.current = '';
+      drawnFocusedPointsRef.current = undefined;
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
@@ -243,12 +259,33 @@ export const RealStreetMap = memo(function RealStreetMap({
     }
   }, [dragEnabled, interactive]);
 
+  const focusedRunId = focusedRun?.id ?? null;
+  const focusedGpsPoints = focusedRun?.gpsPoints;
+  const drawSignatureRef = useRef<string>('');
+  const drawnRunsRef = useRef<RunActivity[]>(runs);
+  const drawnFocusedPointsRef = useRef<RunActivity['gpsPoints'] | undefined>(undefined);
+
   // Render Periwinkle dotted & active GPS corridors with square waypoint pins
   useEffect(() => {
     const map = mapRef.current;
     const baseGroup = baseLayerGroupRef.current;
     const focusGroup = focusLayerGroupRef.current;
     if (!map || !baseGroup || !focusGroup) return;
+
+    const baseIds = runs
+      .filter((r) => r.id !== focusedRunId && r.gpsPoints && r.gpsPoints.length >= 2)
+      .map((r) => `${r.id}:${r.gpsPoints.length}`)
+      .join(',');
+    const nextSig = `${baseIds}|${focusedRunId ?? ''}:${focusedGpsPoints?.length ?? 0}|${mapStyle}|${interactive ? 1 : 0}|${leftPaddingPx}|${bottomPaddingPx}`;
+    const sameFocusPoints =
+      drawnFocusedPointsRef.current === focusedGpsPoints ||
+      ((drawnFocusedPointsRef.current?.length ?? 0) === 0 && (focusedGpsPoints?.length ?? 0) === 0);
+    if (drawSignatureRef.current === nextSig && sameFocusPoints && drawnRunsRef.current.length === runs.length && baseIds === '') {
+      return;
+    }
+    drawSignatureRef.current = nextSig;
+    drawnRunsRef.current = runs;
+    drawnFocusedPointsRef.current = focusedGpsPoints;
 
     baseGroup.clearLayers();
     focusGroup.clearLayers();

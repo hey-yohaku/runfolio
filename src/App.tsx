@@ -133,12 +133,13 @@ export function App() {
     [dataset.runs, dataset.marathonPb]
   );
 
-  // Full GPS polylines are fetched per run: latest (hero map) + marathon PB (ticket) + focused run.
+  // Full GPS polylines are fetched per run: recent 5 (ticket switcher) + marathon PB + focused run.
   useEffect(() => {
     if (isLoading) return;
     const ids = new Set<string>();
-    const latestId = dataset.runs[0]?.id;
-    if (latestId) ids.add(latestId);
+    for (const r of dataset.runs.slice(0, 5)) {
+      if (r?.id) ids.add(r.id);
+    }
     const pbId = marathonPbBase?.runId;
     if (pbId) ids.add(pbId);
     if (focusedRunId) ids.add(focusedRunId);

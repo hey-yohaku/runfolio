@@ -370,60 +370,18 @@
   -webkit-mask-image: linear-gradient(to bottom, transparent 72%, black 92%);
 }
 
-/* Plate 7: Dual-panel triangular V-notch ticket cut
-   Mobile (<640px): Left & right 10px 45° V-notches centered on the horizontal 204px tear seam
-   Tablet/Desktop (≥640px): Top & bottom 14px 45° V-notches centered on the vertical 50% tear seam */
-@media (max-width: 639px) {
-  .plate-ticket-notch {
-    clip-path: polygon(
-      0 0,
-      100% 0,
-      100% 194px,
-      calc(100% - 10px) 204px,
-      100% 214px,
-      100% 100%,
-      0 100%,
-      0 214px,
-      10px 204px,
-      0 194px
-    );
-  }
-}
-
-@media (min-width: 640px) {
-  .plate-ticket-notch {
-    clip-path: polygon(
-      0 0,
-      calc(50% - 14px) 0,
-      50% 14px,
-      calc(50% + 14px) 0,
-      100% 0,
-      100% 100%,
-      calc(50% + 14px) 100%,
-      50% calc(100% - 14px),
-      calc(50% - 14px) 100%,
-      0 100%
-    );
-  }
-}
-
-/* Plate 7 Left Map: Streamlined 2-layer Left-to-Right Progressive Blur behind telemetry numerals */
-.map-progressive-layer {
+/* Plate 7 Left Map: Single lightweight Left-to-Right Progressive Blur strip (56% width)
+   so iOS Safari keeps compositing fast without nested clip-path/drop-shadow caches.
+   Omit manual -webkit-backdrop-filter so Lightning CSS preserves the standard property. */
+.map-progressive-blur {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 0;
+  width: 56%;
   pointer-events: none;
-}
-
-.map-pblur-1 {
-  backdrop-filter: blur(2.5px);
-  mask-image: linear-gradient(to right, black 28%, transparent 56%);
-  -webkit-mask-image: linear-gradient(to right, black 28%, transparent 56%);
-}
-
-.map-pblur-2 {
-  backdrop-filter: blur(11px);
-  mask-image: linear-gradient(to right, black 8%, transparent 32%);
-  -webkit-mask-image: linear-gradient(to right, black 8%, transparent 32%);
+  backdrop-filter: blur(8px);
+  mask-image: linear-gradient(to right, black 24%, rgba(0, 0, 0, 0.55) 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 24%, rgba(0, 0, 0, 0.55) 58%, transparent 100%);
+  transform: translateZ(0);
 }
 
 /* Crisp scrollbar */
