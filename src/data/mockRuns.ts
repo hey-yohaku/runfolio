@@ -1,4 +1,4 @@
-import type { LatLngPoint, RunActivity, RunSplit, RunsDataset } from '../types/run';
+import type { LatLngPoint, RunActivity, RunSplit, RunsDataset, SplitIntensity } from '../types/run';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -392,16 +392,43 @@ function buildMockIntervalLaps(
   avgHr: number,
   maxHr: number,
   avgCadence: number,
+  elevationGainM: number,
   rand: () => number
 ): RunSplit[] {
   const laps: RunSplit[] = [];
   let remaining = distanceKm;
-  const pushLap = (
+
+  const pushDurationLap = (
+    durationSec: number,
+    paceDelta: number,
+    hrDelta: number,
+    cadDelta: number,
+    intensity: SplitIntensity
+  ) => {
+    const rawPace = Math.max(200, Math.round(avgPaceSec + paceDelta + (rand() - 0.5) * 6));
+    const dist = Math.round((durationSec / rawPace) * 100) / 100;
+    if (dist < 0.05 || remaining < dist + 0.3) return false;
+    const paceSec = Math.round(durationSec / (durationSec / rawPace));
+    laps.push({
+      km: laps.length + 1,
+      distanceKm: dist,
+      durationSec,
+      paceSec,
+      hr: Math.max(118, Math.min(maxHr, Math.round(avgHr + hrDelta + (rand() - 0.5) * 4))),
+      cadence: Math.max(156, Math.round(avgCadence + cadDelta)),
+      elevM: 0,
+      intensity,
+    });
+    remaining = Math.round((remaining - dist) * 100) / 100;
+    return true;
+  };
+
+  const pushDistanceLap = (
     dist: number,
     paceDelta: number,
     hrDelta: number,
     cadDelta: number,
-    intensity: string
+    intensity: SplitIntensity
   ) => {
     const d = Math.round(dist * 100) / 100;
     if (d < 0.05) return;
@@ -414,24 +441,35 @@ function buildMockIntervalLaps(
       durationSec,
       paceSec,
       hr: Math.max(118, Math.min(maxHr, Math.round(avgHr + hrDelta + (rand() - 0.5) * 4))),
-      cadence: Math.max(162, Math.round(avgCadence + cadDelta)),
-      elevM: Math.round(rand() * 2),
+      cadence: Math.max(158, Math.round(avgCadence + cadDelta)),
+      elevM: 0,
       intensity,
     });
     remaining = Math.round((remaining - d) * 100) / 100;
   };
 
-  pushLap(Math.min(1.6, Math.max(1.0, remaining * 0.16)), 38, -18, -8, 'warmup');
+  pushDistanceLap(Math.min(1.6, Math.max(1.0, remaining * 0.16)), 38, -18, -8, 'warmup');
   let rep = 0;
-  while (remaining > 1.7 && rep < 8) {
-    pushLap(0.8, -26, 12, 6, 'active');
-    if (remaining > 1.1) {
-      pushLap(0.3, 62, -10, -12, 'rest');
+  while (remaining > 1.3 && rep < 10) {
+    if (!pushDurationLap(180, -26, 12, 8, 'active')) break;
+    if (remaining > 0.7) {
+      pushDurationLap(60, 72, -10, -14, 'rest');
     }
     rep += 1;
   }
   if (remaining >= 0.05) {
-    pushLap(remaining, 42, -14, -8, 'cooldown');
+    pushDistanceLap(remaining, 42, -14, -8, 'cooldown');
+  }
+
+  if (elevationGainM > 0 && laps.length > 0) {
+    const totalDist = laps.reduce((sum, l) => sum + (l.distanceKm ?? 0), 0) || 1;
+    let assigned = 0;
+    for (let i = 0; i < laps.length; i++) {
+      const share = Math.round(((laps[i].distanceKm ?? 0) / totalDist) * elevationGainM);
+      laps[i].elevM = share;
+      assigned += share;
+    }
+    laps[0].elevM = Math.max(0, laps[0].elevM + (elevationGainM - assigned));
   }
   return laps;
 }
@@ -622,21 +660,29 @@ function generateYearRuns(
     const cadence = 175 + Math.round((rand() - 0.35) * 10);
     const gpsPoints = sampleCorridor(corridor.waypoints, rand);
     const elevationProfile = buildElevationProfile(distanceKm, elevationGainM, rand);
-    const paceSplits = buildPaceSplits(distanceKm, paceSecPerKm, corridor.kind, rand);
-    const splits = buildDetailedSplits(
-      distanceKm,
-      paceSplits,
-      paceSecPerKm,
-      avgHr,
-      maxHr,
-      cadence,
-      elevationGainM,
-      rand
-    );
-    const laps =
+    const rawPaceSplits = buildPaceSplits(distanceKm, paceSecPerKm, corridor.kind, rand);
+    const splits =
       corridor.kind === 'interval'
-        ? buildMockIntervalLaps(distanceKm, paceSecPerKm, avgHr, maxHr, cadence, rand)
-        : undefined;
+        ? buildMockIntervalLaps(
+            distanceKm,
+            paceSecPerKm,
+            avgHr,
+            maxHr,
+            cadence,
+            elevationGainM,
+            rand
+          )
+        : buildDetailedSplits(
+            distanceKm,
+            rawPaceSplits,
+            paceSecPerKm,
+            avgHr,
+            maxHr,
+            cadence,
+            elevationGainM,
+            rand
+          );
+    const paceSplits = splits.filter((s) => s.paceSec > 0).map((s) => s.paceSec);
     const hrZones = buildHrZones(durationSec, avgHr, corridor.kind, rand);
 
     return {
@@ -661,7 +707,6 @@ function generateYearRuns(
       elevationProfile,
       paceSplits,
       splits,
-      ...(laps && laps.length > 0 ? { laps } : {}),
       hrZones,
       storyNote: note,
       weather: weathers[Math.floor(rand() * weathers.length)],

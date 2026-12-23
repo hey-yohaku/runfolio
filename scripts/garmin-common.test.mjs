@@ -286,7 +286,7 @@ test('buildSlimActivities 精简运行时字段并把轨迹拆分到独立文件
   assert.equal(thumbs['garmin-2'], undefined)
 })
 
-test('buildNativeFitSplits 处理 Garmin 1km 自动计圈与末尾不足 1km 分段 (Case A)', () => {
+test('buildNativeFitSplits 1:1 保留 Garmin 1km 自动计圈与末尾不足 1km 分段，并过滤 <1s && <5m 停表误触微圈', () => {
   const fitData = {
     session: { total_distance: 3860, total_timer_time: 1158, total_ascent: 18 },
     laps: [
@@ -296,6 +296,7 @@ test('buildNativeFitSplits 处理 Garmin 1km 自动计圈与末尾不足 1km 分
         avg_heart_rate: 145,
         avg_running_cadence: 90,
         total_ascent: 6,
+        intensity: 0,
       },
       {
         total_distance: 1000,
@@ -303,6 +304,7 @@ test('buildNativeFitSplits 处理 Garmin 1km 自动计圈与末尾不足 1km 分
         avg_heart_rate: 152,
         avg_running_cadence: 92,
         total_ascent: 8,
+        intensity: 'active',
       },
       {
         total_distance: 1000,
@@ -317,6 +319,13 @@ test('buildNativeFitSplits 处理 Garmin 1km 自动计圈与末尾不足 1km 分
         avg_heart_rate: 148,
         avg_running_cadence: 89,
         total_ascent: 0,
+      },
+      // <1s && <5m 停表瞬间碎片圈被过滤
+      {
+        total_distance: 2.1,
+        total_timer_time: 0.4,
+        avg_heart_rate: 146,
+        avg_running_cadence: 85,
       },
     ],
     records: [],
@@ -338,145 +347,144 @@ test('buildNativeFitSplits 处理 Garmin 1km 自动计圈与末尾不足 1km 分
     km: 4,
     distanceKm: 0.86,
     durationSec: 272,
-    paceSec: Math.round(272 / 0.86),
+    paceSec: Math.round(272.2 / 0.86),
     hr: 148,
     cadence: 178,
     elevM: 0,
   })
-
-  // 末圈 < 50m（如 10.01km 按停表）不产生多余碎片分段
-  const tinyTail = buildNativeFitSplits({
-    laps: [
-      { total_distance: 1000, total_timer_time: 300, avg_heart_rate: 150, avg_running_cadence: 90 },
-      { total_distance: 12, total_timer_time: 4, avg_heart_rate: 148, avg_running_cadence: 88 },
-    ],
-    records: [],
-  })
-  assert.equal(tinyTail.splits.length, 1)
-  assert.equal(tinyTail.splits[0].km, 1)
-  assert.equal(tinyTail.splits[0].distanceKm, 1)
 })
 
-test('buildNativeFitSplits 处理结构化间歇训练并从 rec.distance 插值 1km 分段 + 原生 laps (Case B)', () => {
-  // 模拟热身 600m (330s/km -> 198s) + 2 组 (700m 间歇 @250s/km=175s + 200m 慢跑 @400s/km=80s) + 冷身 460m (@350s/km=161s)
-  // 总距离 = 600 + 700 + 200 + 700 + 200 + 460 = 2860m (2.86 km)
-  const segments = [
-    { dist: 600, dur: 198, hr: 136, cad: 88, elev: 4, intensity: 'warmup' },
-    { dist: 700, dur: 175, hr: 172, cad: 95, elev: 2, intensity: 'active' },
-    { dist: 200, dur: 80, hr: 154, cad: 84, elev: 0, intensity: 'rest' },
-    { dist: 700, dur: 175, hr: 175, cad: 96, elev: 3, intensity: 'active' },
-    { dist: 200, dur: 80, hr: 156, cad: 84, elev: 0, intensity: 'rest' },
-    { dist: 460, dur: 161, hr: 142, cad: 87, elev: 1, intensity: 'cooldown' },
+test('buildNativeFitSplits 1:1 直接输出原生间歇分段（含 3min 跑、800m 间歇与原地 0m 休息），仅在无 laps 时回退 rec.distance', () => {
+  const fitLaps = [
+    { total_distance: 1200, total_timer_time: 396, avg_heart_rate: 136, avg_running_cadence: 88, total_ascent: 4, intensity: 2, wkt_step_index: 0 },
+    { total_distance: 684.2, total_timer_time: 180, avg_heart_rate: 172, avg_running_cadence: 95, avg_fractional_cadence: 0.5, total_ascent: 2, intensity: 5, wkt_step_index: 1 },
+    { total_distance: 0, total_timer_time: 60, avg_heart_rate: 145, avg_running_cadence: 0, total_ascent: 0, intensity: 1, wkt_step_index: 2 },
+    { total_distance: 800, total_timer_time: 210, avg_heart_rate: 175, avg_running_cadence: 96, total_ascent: 3, intensity: 'active', wkt_step_index: 3 },
+    { total_distance: 195, total_timer_time: 60, avg_heart_rate: 152, avg_running_cadence: 83, total_ascent: 0, intensity: 4, wkt_step_index: 4 },
+    { total_distance: 1000, total_timer_time: 350, avg_heart_rate: 142, avg_running_cadence: 87, total_ascent: 1, intensity: 3, wkt_step_index: 5 },
   ]
 
-  const fitLaps = segments.map((seg) => ({
-    total_distance: seg.dist,
-    total_timer_time: seg.dur,
-    avg_heart_rate: seg.hr,
-    avg_running_cadence: seg.cad,
-    total_ascent: seg.elev,
-    intensity: seg.intensity,
-  }))
-
-  const records = [{ distance: 0, timer_time: 0, timestamp: '2026-12-22T01:38:48Z', heart_rate: 130, cadence: 88, enhanced_altitude: 800 }]
-  let cumD = 0
-  let cumT = 0
-  let alt = 800
-  for (const seg of segments) {
-    const steps = 10
-    for (let k = 1; k <= steps; k++) {
-      cumD += seg.dist / steps
-      cumT += seg.dur / steps
-      alt += seg.elev / steps
-      records.push({
-        distance: Number(cumD.toFixed(2)),
-        timer_time: Number(cumT.toFixed(2)),
-        timestamp: new Date(Date.parse('2026-12-22T01:38:48Z') + cumT * 1000).toISOString(),
-        heart_rate: seg.hr,
-        cadence: seg.cad,
-        enhanced_altitude: Number(alt.toFixed(2)),
-      })
-    }
-  }
+  const records = [
+    { distance: 0, timer_time: 0, heart_rate: 130, cadence: 88, enhanced_altitude: 800 },
+    { distance: 3879, timer_time: 1256, heart_rate: 142, cadence: 87, enhanced_altitude: 810 },
+  ]
 
   const { splits, laps } = buildNativeFitSplits({
-    session: { total_distance: 2860, total_timer_time: 869, total_ascent: 10 },
+    session: { total_distance: 3879.2, total_timer_time: 1256, total_ascent: 10 },
     laps: fitLaps,
     records,
   })
 
-  // 1-km splits: 1K, 2K, 3K(0.86km)
-  assert.equal(splits.length, 3)
-  assert.equal(splits[0].km, 1)
-  assert.equal(splits[0].distanceKm, 1)
-  // 1st km = 600m warmup (198s) + 400m of 1st active (400/700 * 175s = 100s) = 298s
-  assert.equal(splits[0].durationSec, 298)
-  assert.equal(splits[0].paceSec, 298)
-  assert.ok(splits[0].hr >= 145 && splits[0].hr <= 160)
-  assert.ok(splits[0].cadence >= 180 && splits[0].cadence <= 186)
+  assert.equal(laps.length, 0)
+  assert.equal(splits.length, 6)
+  assert.deepEqual(splits[0], {
+    km: 1,
+    distanceKm: 1.2,
+    durationSec: 396,
+    paceSec: 330,
+    hr: 136,
+    cadence: 176,
+    elevM: 4,
+    intensity: 'warmup',
+  })
+  assert.deepEqual(splits[1], {
+    km: 2,
+    distanceKm: 0.68,
+    durationSec: 180,
+    paceSec: Math.round(180 / 0.6842),
+    hr: 172,
+    cadence: 191,
+    elevM: 2,
+    intensity: 'active',
+  })
+  assert.deepEqual(splits[2], {
+    km: 3,
+    distanceKm: 0,
+    durationSec: 60,
+    paceSec: 0,
+    hr: 145,
+    elevM: 0,
+    intensity: 'rest',
+  })
+  assert.equal(splits[3].distanceKm, 0.8)
+  assert.equal(splits[3].intensity, 'active')
+  assert.equal(splits[4].intensity, 'recovery')
+  assert.equal(splits[5].intensity, 'cooldown')
 
-  // 2nd km = remaining 300m active (75s) + 200m rest (80s) + 500m of 2nd active (500/700 * 175 = 125s) = 280s
-  assert.equal(splits[1].km, 2)
-  assert.equal(splits[1].distanceKm, 1)
-  assert.equal(splits[1].durationSec, 280)
-  assert.equal(splits[1].paceSec, 280)
+  // finalize 与 normalizeActivitySplitsToDistance 不会将原生多圈间歇改写成 1km 分段
+  const finalized = finalize({
+    id: 'garmin-nws',
+    date: '2026-12-22T09:38:48',
+    name: '忻州市 - NWS-10*3min',
+    distanceKm: 3.88,
+    durationSec: 1256,
+    elevationGainM: 10,
+    splits,
+  })
+  assert.equal(finalized.laps, undefined)
+  assert.equal(finalized.splits.length, 6)
+  assert.equal(finalized.splits[1].distanceKm, 0.68)
+  assert.equal(finalized.splits[2].distanceKm, 0)
+  assert.equal(finalized.splits[2].durationSec, 60)
+  assert.equal(normalizeActivitySplitsToDistance(finalized).length, 6)
 
-  // Final 0.86km = remaining 200m active (50s) + 200m rest (80s) + 460m cooldown (161s) = 291s
-  assert.equal(splits[2].km, 3)
-  assert.equal(splits[2].distanceKm, 0.86)
-  assert.equal(splits[2].durationSec, 291)
-  assert.equal(splits[2].paceSec, Math.round(291 / 0.86))
-
-  // Structured workout laps preserved alongside 1km splits
-  assert.equal(laps.length, 6)
-  assert.equal(laps[0].lapIndex, 1)
-  assert.equal(laps[0].km, 1)
-  assert.equal(laps[0].distanceKm, 0.6)
-  assert.equal(laps[0].intensity, 'warmup')
-  assert.equal(laps[1].lapIndex, 2)
-  assert.equal(laps[1].distanceKm, 0.7)
-  assert.equal(laps[1].durationSec, 175)
-  assert.equal(laps[1].paceSec, 250)
-  assert.equal(laps[1].cadence, 190)
-  assert.equal(laps[1].intensity, 'active')
-})
-
-test('parseGarminApiSplits 与 buildRouteFiles 支持距离、用时、步频与间歇分段 laps', () => {
-  const apiParsed = parseGarminApiSplits({
-    lapDTOs: [
-      { distance: 700, movingDuration: 175, averageHR: 172, averageRunCadence: 190, elevationGain: 2, intensityType: 'ACTIVE' },
-      { distance: 500, movingDuration: 175, averageHR: 148, averageRunCadence: 174, elevationGain: 1, intensityType: 'REST' },
+  // 当 fitData.laps 为空时，回退到手表 rec.distance 1km 插值
+  const fallback = buildNativeFitSplits({
+    session: { total_distance: 1500, total_timer_time: 450, total_ascent: 6 },
+    laps: [],
+    records: [
+      { distance: 0, timer_time: 0, heart_rate: 140, cadence: 88, enhanced_altitude: 100 },
+      { distance: 1000, timer_time: 300, heart_rate: 150, cadence: 90, enhanced_altitude: 104 },
+      { distance: 1500, timer_time: 450, heart_rate: 154, cadence: 91, enhanced_altitude: 106 },
     ],
   })
-  assert.equal(apiParsed.laps.length, 2)
-  assert.equal(apiParsed.laps[0].cadence, 190)
-  assert.equal(apiParsed.laps[0].intensity, 'active')
+  assert.equal(fallback.splits.length, 2)
+  assert.equal(fallback.splits[0].distanceKm, 1)
+  assert.equal(fallback.splits[1].distanceKm, 0.5)
+})
+
+test('parseGarminApiSplits 与 buildRouteFiles 1:1 保留原生分段（含 0km 休息）且不再冗余输出 detail.laps', () => {
+  const apiParsed = parseGarminApiSplits({
+    lapDTOs: [
+      { distance: 700, movingDuration: 175, averageHR: 172, averageRunCadence: 190, elevationGain: 2, intensityType: 'INTERVAL' },
+      { distance: 0, movingDuration: 60, averageHR: 142, averageRunCadence: 0, elevationGain: 0, intensityType: 'REST' },
+    ],
+  })
+  assert.equal(apiParsed.laps.length, 0)
   assert.equal(apiParsed.splits.length, 2)
-  assert.equal(apiParsed.splits[0].distanceKm, 1)
-  assert.equal(apiParsed.splits[1].distanceKm, 0.2)
+  assert.equal(apiParsed.splits[0].distanceKm, 0.7)
+  assert.equal(apiParsed.splits[0].durationSec, 175)
+  assert.equal(apiParsed.splits[0].cadence, 190)
+  assert.equal(apiParsed.splits[0].intensity, 'active')
+  assert.equal(apiParsed.splits[1].distanceKm, 0)
+  assert.equal(apiParsed.splits[1].durationSec, 60)
+  assert.equal(apiParsed.splits[1].paceSec, 0)
+  assert.equal(apiParsed.splits[1].intensity, 'rest')
 
   const { details } = buildRouteFiles([
     {
       id: 'garmin-interval',
       date: '2026-12-22T09:38:48',
-      distanceKm: 1.2,
+      distanceKm: 0.7,
       route: [
         [38.4, 112.7],
         [38.41, 112.71],
       ],
       splits: apiParsed.splits,
-      laps: apiParsed.laps,
+      laps: apiParsed.splits,
       hrZones: [10, 20, 30, 40, 50],
     },
   ])
   const detail = details.get('garmin-interval')
+  assert.equal(detail.laps, undefined)
   assert.equal(detail.splits.length, 2)
-  assert.equal(detail.splits[1].distanceKm, 0.2)
-  assert.ok(detail.splits[0].durationSec > 0)
-  assert.equal(detail.laps.length, 2)
-  assert.equal(detail.laps[0].distanceKm, 0.7)
-  assert.equal(detail.laps[0].cadence, 190)
-  assert.equal(detail.laps[0].intensity, 'active')
+  assert.equal(detail.splits[0].distanceKm, 0.7)
+  assert.equal(detail.splits[0].cadence, 190)
+  assert.equal(detail.splits[0].intensity, 'active')
+  assert.equal(detail.splits[1].distanceKm, 0)
+  assert.equal(detail.splits[1].durationSec, 60)
+  assert.equal(detail.splits[1].paceSec, 0)
+  assert.equal(detail.splits[1].intensity, 'rest')
 })
 
 test('normalizeActivitySplitsToDistance 消除 GPS 溢出第 13K 并恢复 0.86km 末尾分段', () => {

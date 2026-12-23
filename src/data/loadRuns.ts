@@ -4,6 +4,7 @@ import type {
   RunSplit,
   RunTelemetryDetail,
   RunsDataset,
+  SplitIntensity,
 } from '../types/run';
 
 interface GarminActivityRecord {
@@ -167,6 +168,21 @@ const EMPTY_TELEMETRY: RunTelemetryDetail = {
 const telemetryPromises = new Map<string, Promise<RunTelemetryDetail>>();
 const resolvedTelemetry = new Map<string, RunTelemetryDetail>();
 
+const VALID_INTENSITIES = new Set<SplitIntensity>([
+  'warmup',
+  'active',
+  'rest',
+  'recovery',
+  'cooldown',
+]);
+
+function normalizeIntensity(raw: unknown): SplitIntensity | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === 'interval') return 'active';
+  return VALID_INTENSITIES.has(v as SplitIntensity) ? (v as SplitIntensity) : undefined;
+}
+
 function parseSplitList(rawList: unknown): RunSplit[] {
   if (!Array.isArray(rawList)) return [];
   const out: RunSplit[] = [];
@@ -179,28 +195,33 @@ function parseSplitList(rawList: unknown): RunSplit[] {
       continue;
     }
     if (!s || typeof s !== 'object') continue;
-    const paceSec = Math.round(Number(s.paceSec) || 0);
-    if (paceSec <= 0) continue;
+    const paceSec = Math.max(0, Math.round(Number(s.paceSec) || 0));
+    const rawDuration = Number(s.durationSec);
+    const durationSec =
+      Number.isFinite(rawDuration) && rawDuration > 0 ? Math.round(rawDuration) : 0;
+    if (paceSec <= 0 && durationSec <= 0) continue;
     const item: RunSplit = {
       km: Math.max(1, Math.round(Number(s.km ?? s.lapIndex) || i + 1)),
       paceSec,
       hr: Math.max(0, Math.round(Number(s.hr) || 0)),
       elevM: Math.round(Number(s.elevM) || 0),
     };
-    const distanceKm = Number(s.distanceKm);
-    if (Number.isFinite(distanceKm) && distanceKm > 0) {
-      item.distanceKm = Math.round(distanceKm * 100) / 100;
+    if (s.distanceKm !== undefined && s.distanceKm !== null) {
+      const distanceKm = Number(s.distanceKm);
+      if (Number.isFinite(distanceKm) && distanceKm >= 0) {
+        item.distanceKm = Math.round(distanceKm * 100) / 100;
+      }
     }
-    const durationSec = Number(s.durationSec);
-    if (Number.isFinite(durationSec) && durationSec > 0) {
-      item.durationSec = Math.round(durationSec);
+    if (durationSec > 0) {
+      item.durationSec = durationSec;
     }
     const cadence = Number(s.cadence);
     if (Number.isFinite(cadence) && cadence > 0) {
       item.cadence = Math.round(cadence);
     }
-    if (typeof s.intensity === 'string' && s.intensity.trim()) {
-      item.intensity = s.intensity.trim();
+    const intensity = normalizeIntensity(s.intensity);
+    if (intensity) {
+      item.intensity = intensity;
     }
     out.push(item);
   }
@@ -223,12 +244,12 @@ function parseTelemetryPayload(raw: unknown): RunTelemetryDetail {
     hrZones?: unknown;
   };
   const route = Array.isArray(obj.route) ? (obj.route as LatLngPoint[]) : EMPTY_GPS_POINTS;
-  const splits = parseSplitList(obj.splits);
-  const laps = parseSplitList(obj.laps);
+  const parsedSplits = parseSplitList(obj.splits);
+  const splits = parsedSplits.length > 0 ? parsedSplits : parseSplitList(obj.laps);
   const hrZones = Array.isArray(obj.hrZones)
     ? obj.hrZones.slice(0, 5).map((n) => Math.max(0, Math.round(Number(n) || 0)))
     : [];
-  return laps.length > 0 ? { route, splits, laps, hrZones } : { route, splits, hrZones };
+  return { route, splits, hrZones };
 }
 
 /** Returns synchronously cached per-run telemetry if already loaded. */
@@ -236,14 +257,14 @@ export function getCachedRunTelemetry(id: string): RunTelemetryDetail | undefine
   return resolvedTelemetry.get(id);
 }
 
-/** Lazily loads full GPS polyline + per-km splits + 5-zone HR distribution (cached, never rejects). */
+/** Lazily loads full GPS polyline + native Garmin splits + 5-zone HR distribution (cached, never rejects). */
 export function loadRunTelemetry(id: string): Promise<RunTelemetryDetail> {
   if (!id) return Promise.resolve(EMPTY_TELEMETRY);
   const hit = resolvedTelemetry.get(id);
   if (hit) return Promise.resolve(hit);
   const cached = telemetryPromises.get(id);
   if (cached) return cached;
-  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json?v=3`)
+  const pending = fetch(`/data/routes/${encodeURIComponent(id)}.json?v=4`)
     .then((res) => (res.ok ? res.json() : EMPTY_TELEMETRY))
     .then((raw) => {
       const parsed = parseTelemetryPayload(raw);

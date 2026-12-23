@@ -423,11 +423,40 @@ function interpolateOneKmSplitsFromSamples(samples, sessionDistM = 0, sessionTim
   return splits
 }
 
+const FIT_INTENSITY_BY_CODE = {
+  0: 'active',
+  1: 'rest',
+  2: 'warmup',
+  3: 'cooldown',
+  4: 'recovery',
+  5: 'interval',
+  6: 'other',
+}
+
+const VALID_SPLIT_INTENSITIES = new Set(['warmup', 'active', 'rest', 'recovery', 'cooldown'])
+
+function decodeFitLapIntensity(raw) {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const key =
+    typeof raw === 'number'
+      ? FIT_INTENSITY_BY_CODE[raw]
+      : /^\d+$/.test(String(raw).trim())
+        ? FIT_INTENSITY_BY_CODE[Number(raw)]
+        : String(raw).trim().toLowerCase()
+  if (!key) return undefined
+  if (key === 'warm_up') return 'warmup'
+  if (key === 'cool_down') return 'cooldown'
+  if (key === 'interval') return 'active'
+  if (key === 'other') return 'other'
+  return VALID_SPLIT_INTENSITIES.has(key) ? key : undefined
+}
+
 /**
- * 从 Garmin 原生 FIT 数据提取 1km 分段（splits）与结构化训练分段（laps）：
- * - Case A：fitData.laps 为 Garmin 1km 自动计圈（非末圈均在 960..1040m 且末圈 <= 1040m），直接采用原生 lap 数据（末圈 >= 50m 保留）
- * - Case B：结构化间歇训练 / 手动计圈（如 NWS-10*3min），用手表校准的 rec.distance 插值生成 1km splits，并同时导出原生训练分段 laps
- * - Fallback：既无有效 laps 又无 rec.distance 时回退到 GPS 轨迹分段
+ * 从 Garmin 原生 FIT 数据 1:1 提取分段（splits）：
+ * - 只要 fitData.laps 存在有效计圈（distM > 0 || timerSec > 0，仅过滤 <1s 且 <5m 的停表误触微圈），
+ *   无论 1km 自动计圈、3min 间歇、800m 间歇、原地休息还是手动按圈，均 1:1 原样映射为 splits；
+ * - 结构化训练（任一 lap 含 wkt_step_index 或非 active 的强度标签）保留每圈 intensity；
+ * - 仅当 fitData.laps 为空时，才回退到手表校准 rec.distance 或 GPS 轨迹 1km 分段。
  */
 export function buildNativeFitSplits(fitData) {
   if (!fitData || typeof fitData !== 'object') return { splits: [], laps: [] }
@@ -439,91 +468,64 @@ export function buildNativeFitSplits(fitData) {
       : []
   const records = Array.isArray(fitData.records) ? fitData.records : []
 
-  const validLaps = rawLaps.filter(
-    (l) =>
-      l &&
-      Number(l.total_distance) > 0 &&
-      (Number(l.total_timer_time) > 0 || Number(l.total_elapsed_time) > 0),
-  )
+  const validLaps = rawLaps.filter((l) => {
+    if (!l || typeof l !== 'object') return false
+    const distM = Math.max(0, Number(l.total_distance) || 0)
+    const timerSec = Math.max(0, Number(l.total_timer_time ?? l.total_elapsed_time) || 0)
+    if (distM <= 0 && timerSec <= 0) return false
+    if (timerSec < 1 && distM < 5) return false
+    return true
+  })
 
-  const isAutoOneKmLaps =
-    validLaps.length >= 1 &&
-    validLaps.slice(0, -1).every((l) => {
-      const d = Number(l.total_distance) || 0
-      return d >= 960 && d <= 1040
-    }) &&
-    Number(validLaps[validLaps.length - 1].total_distance) <= 1040
+  if (validLaps.length > 0) {
+    const isStructured = validLaps.some((l) => {
+      if (l.wkt_step_index !== undefined && l.wkt_step_index !== null) return true
+      const rawInt = l.intensity
+      if (rawInt === 5 || String(rawInt || '').trim().toLowerCase() === 'interval') return true
+      const decoded = decodeFitLapIntensity(rawInt)
+      return Boolean(decoded && decoded !== 'active' && decoded !== 'other')
+    })
 
-  // Case A: Garmin 1-km Auto-Lap
-  if (isAutoOneKmLaps) {
     const splits = []
     for (let i = 0; i < validLaps.length; i++) {
       const lap = validLaps[i]
-      const distM = Number(lap.total_distance) || 0
-      const isLast = i === validLaps.length - 1
-      if (isLast && distM < 50) continue
-      const rawDistKm = distM / 1000
-      if (rawDistKm <= 0) continue
-      const distanceKm = Math.round(rawDistKm * 100) / 100
-      const durationSec = Math.max(
-        1,
-        Math.round(Number(lap.total_timer_time || lap.total_elapsed_time) || 0),
+      const distM = Math.max(0, Number(lap.total_distance) || 0)
+      const timerSec = Math.max(
+        0,
+        Number(lap.total_timer_time) || Number(lap.total_elapsed_time) || 0,
       )
-      const paceSec = Math.round(durationSec / rawDistKm)
-      if (paceSec <= 0 || !Number.isFinite(paceSec)) continue
-      splits.push({
+      const distanceKm = Math.round((distM / 1000) * 100) / 100
+      const durationSec = timerSec > 0 ? Math.max(1, Math.round(timerSec)) : 0
+      const paceSec = distM >= 20 && timerSec > 0 ? Math.round(timerSec / (distM / 1000)) : 0
+      if (paceSec <= 0 && durationSec <= 0) continue
+
+      const cad = extractFitCadenceSpm(
+        lap.avg_running_cadence ?? lap.avg_cadence,
+        lap.avg_fractional_cadence ?? lap.fractional_avg_cadence,
+      )
+      const entry = {
         km: splits.length + 1,
         distanceKm,
         durationSec,
         paceSec,
-        hr: Math.round(Number(lap.avg_heart_rate) || 0),
-        cadence: extractFitCadenceSpm(
-          lap.avg_running_cadence ?? lap.avg_cadence,
-          lap.fractional_avg_cadence,
-        ),
-        elevM: Math.round(Number(lap.total_ascent) || 0),
-      })
+        hr: Math.max(0, Math.round(Number(lap.avg_heart_rate) || 0)),
+        ...(cad > 0 ? { cadence: cad } : {}),
+        elevM: Math.max(0, Math.round(Number(lap.total_ascent) || 0)),
+      }
+      if (isStructured) {
+        const decoded = decodeFitLapIntensity(lap.intensity)
+        if (decoded && VALID_SPLIT_INTENSITIES.has(decoded)) {
+          entry.intensity = decoded
+        } else if (lap.wkt_step_index !== undefined && lap.wkt_step_index !== null && decoded !== 'other') {
+          entry.intensity = 'active'
+        }
+      }
+      splits.push(entry)
     }
-    return { splits, laps: [] }
+    if (splits.length > 0) return { splits, laps: [] }
   }
 
-  // Case B: Structured workout intervals / manual laps + watch-calibrated rec.distance
-  const laps = []
-  if (validLaps.length >= 2) {
-    for (let i = 0; i < validLaps.length; i++) {
-      const lap = validLaps[i]
-      const distM = Number(lap.total_distance) || 0
-      if (distM < 10) continue
-      const rawDistKm = distM / 1000
-      const distanceKm = Math.round(rawDistKm * 100) / 100
-      if (distanceKm <= 0) continue
-      const durationSec = Math.max(
-        1,
-        Math.round(Number(lap.total_timer_time || lap.total_elapsed_time) || 0),
-      )
-      const paceSec = Math.round(durationSec / rawDistKm)
-      if (paceSec <= 0 || !Number.isFinite(paceSec)) continue
-      const entry = {
-        km: laps.length + 1,
-        lapIndex: laps.length + 1,
-        distanceKm,
-        durationSec,
-        paceSec,
-        hr: Math.round(Number(lap.avg_heart_rate) || 0),
-        cadence: extractFitCadenceSpm(
-          lap.avg_running_cadence ?? lap.avg_cadence,
-          lap.fractional_avg_cadence,
-        ),
-        elevM: Math.round(Number(lap.total_ascent) || 0),
-      }
-      if (typeof lap.intensity === 'string' && lap.intensity.trim()) {
-        entry.intensity = lap.intensity.trim().toLowerCase()
-      }
-      laps.push(entry)
-    }
-  }
-
-  // Build 1-km splits from watch-calibrated rec.distance & rec.timer_time / rec.timestamp
+  // Fallback 1: fitData.laps 为空时，从手表校准 rec.distance 插值生成 1-km splits
   const samples = []
   let firstTsMs = null
   let usedRelativeTs = false
@@ -581,39 +583,10 @@ export function buildNativeFitSplits(fitData) {
     const sessionDistM = Number(session.total_distance) || 0
     const sessionTimerSec = Number(session.total_timer_time || session.total_elapsed_time) || 0
     const splits = interpolateOneKmSplitsFromSamples(samples, sessionDistM, sessionTimerSec)
-    if (splits.length > 0) return { splits, laps }
+    if (splits.length > 0) return { splits, laps: [] }
   }
 
-  // Fallback when records have no rec.distance but structured validLaps exist (e.g. /splits API DTOs)
-  if (validLaps.length >= 1) {
-    const lapSamples = [{ d: 0, t: 0, hr: 0, cad: 0, elev: null, stepAscent: 0 }]
-    let cumD = 0
-    let cumT = 0
-    for (const lap of validLaps) {
-      const d = Number(lap.total_distance) || 0
-      const t = Number(lap.total_timer_time || lap.total_elapsed_time) || 0
-      if (d <= 0 || t <= 0) continue
-      cumD += d
-      cumT += t
-      lapSamples.push({
-        d: cumD,
-        t: cumT,
-        hr: Math.round(Number(lap.avg_heart_rate) || 0),
-        cad: extractFitCadenceSpm(
-          lap.avg_running_cadence ?? lap.avg_cadence,
-          lap.fractional_avg_cadence,
-        ),
-        elev: null,
-        stepAscent: Math.max(0, Number(lap.total_ascent) || 0),
-      })
-    }
-    if (lapSamples.length >= 2 && cumD >= 50) {
-      const splits = interpolateOneKmSplitsFromSamples(lapSamples, cumD, cumT)
-      if (splits.length > 0) return { splits, laps }
-    }
-  }
-
-  // Final fallback: GPS route haversine (plain GPX / legacy FIT without distance)
+  // Final fallback: GPS route haversine (plain GPX / legacy FIT without laps or distance)
   if (records.length >= 2) {
     const route = []
     const timestamps = []
@@ -628,10 +601,10 @@ export function buildNativeFitSplits(fitData) {
       }
     }
     const targetKm = Number(session.total_distance) > 0 ? Number(session.total_distance) / 1000 : 0
-    return { splits: buildSplits(route, timestamps, hrs, elevs, targetKm), laps }
+    return { splits: buildSplits(route, timestamps, hrs, elevs, targetKm), laps: [] }
   }
 
-  return { splits: [], laps }
+  return { splits: [], laps: [] }
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -709,6 +682,18 @@ export function normalizeActivitySplitsToDistance(activity) {
   const elevGainM = Math.round(Number(activity.elevationGainM) || 0)
   const src = Array.isArray(activity.splits) ? activity.splits : []
   if (src.length === 0 || distKm <= 0) return src
+  const hasNativeNonKmLaps = src.some(
+    (s, idx) =>
+      s &&
+      typeof s === 'object' &&
+      (Boolean(s.intensity) ||
+        (idx < src.length - 1 &&
+          s.distanceKm !== undefined &&
+          Math.abs(Number(s.distanceKm) - 1) > 0.05)),
+  )
+  if (hasNativeNonKmLaps) {
+    return normalizeSplitElevation(src, elevGainM)
+  }
 
   const fullKm = Math.floor(distKm + 1e-9)
   const remKm = Math.round((distKm - fullKm) * 100) / 100
@@ -866,9 +851,6 @@ export function finalize(a) {
     calories: Math.round(a.calories || 0),
     route,
     splits,
-    ...(Array.isArray(a.laps) && a.laps.length > 0
-      ? { laps: normalizeSplitElevation(a.laps, elevationGainM) }
-      : {}),
     hrZones: a.hrZones || [0, 0, 0, 0, 0],
     ...(a.note ? { note: a.note } : {}),
   }
@@ -948,7 +930,6 @@ export async function parseFitBuffer(buffer, fileName) {
     calories: s.total_calories || 0,
     route,
     splits,
-    ...(native.laps.length > 0 ? { laps: native.laps } : {}),
     note: '',
   }
 }

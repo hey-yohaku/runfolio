@@ -3,25 +3,29 @@ export type RunSource = 'mock' | 'garmin' | 'gpx' | 'strava';
 /** Real-world WGS-84 coordinate pair [latitude, longitude] */
 export type LatLngPoint = [number, number];
 
+export type SplitIntensity = 'warmup' | 'active' | 'rest' | 'recovery' | 'cooldown';
+
 export interface RunSplit {
   km: number;
-  /** Exact split distance in km (1.00 for full km, e.g. 0.86 for final partial lap, or interval lap distance) */
+  /** Exact native lap distance in km (e.g. 1.00 auto-lap, 0.68 3-min interval, 0.00 standing rest) */
   distanceKm?: number;
-  /** Exact split moving time in seconds */
+  /** Exact native lap timer duration in seconds */
   durationSec?: number;
+  /** Pace in sec/km (0 when standing rest lap has negligible distance) */
   paceSec: number;
   hr: number;
   /** Average running cadence in spm if recorded */
   cadence?: number;
   elevM: number;
-  /** Optional workout step intensity (e.g. active, rest, warmup, cooldown) */
-  intensity?: string;
+  /** Structured workout step intensity when present */
+  intensity?: SplitIntensity;
 }
 
 export interface RunTelemetryDetail {
   route: LatLngPoint[];
+  /** Garmin native laps (auto 1-km laps, structured workout intervals, or manual laps) */
   splits: RunSplit[];
-  /** Native Garmin workout/manual laps when distinct from 1-km splits (e.g. NWS-10*3min intervals) */
+  /** Legacy field kept optional for backward compatibility */
   laps?: RunSplit[];
   hrZones: number[];
 }
