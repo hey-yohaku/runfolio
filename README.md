@@ -35,7 +35,7 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 - **可交互街道级 GPS 轨迹图**：按需复用 [`RealStreetMap`](src/components/RealStreetMap.tsx) 街道图层，支持自由缩放、拖拽浏览与起终点标记查看。
 - **Garmin 原生分段配速（Native Laps）**：直接呈现 Garmin Connect 原始计圈与训练分段——日常慢跑展示自动公里分段，结构化间歇课表完整还原热身、间歇、休息、恢复与放松阶段标签、精确用时与距离、配速比例条（在有效跑步段中定位最快与最慢配速），同列展示平均心率（`bpm`）、步频（`spm`）与累计爬升（`+m`）。
 - **Garmin 五区间心率分布**：基于储备心率法（HRR）展示 Z1 恢复、Z2 有氧、Z3 节奏、Z4 阈值与 Z5 无氧五个区间的累计时长与占比色带。
-- **零依赖交互式 SVG 心率与爬升剖面图**：纯原生 SVG 按累积距离等比绘制平滑单调三次样条心率曲线与海拔面积剖面，支持桌面悬停与移动端触控滑动逐段检视配速、心率与爬升读数。
+- **零依赖同步三轨遥测趋势图（`配速 · 心率 · 步频`）**：基于 Garmin 原始 `.fit` 采样序列（缺省时由原生分段平滑合成）按累积距离同步绘制配速（遵循跑者直觉倒置纵轴，越快越高并抑制慢速异常极值）、心率与步频单调三次样条曲线，支持「全部 / 配速 / 心率 / 步频」胶囊切换、跨轨道联动准星与顶部等宽数字实时读数栏。
 
 ### 自适应色彩体系与自托管字体排印
 
@@ -51,7 +51,7 @@ Gavin 的个人跑步日志与交互式遥测画廊（线上站点：[run.atgavi
 
 1. `public/data/activities.slim.json` —— 轻量活动元数据索引（剥离全部 GPS 轨迹点，480+ 场跑步约 `145 KB`），在 `index.html` 中预加载以支撑首屏统计与列表瞬时就绪。
 2. `public/data/thumbs.json` —— 历史列表缩略轨迹，经墨卡托经度修正的 **Douglas-Peucker** 保形抽稀算法压缩至每条 `≤ 48` 点（4 位小数精度），在浏览器空闲阶段（`requestIdleCallback`）后台预取。
-3. `public/data/routes/<id>.json` —— 单场跑步按需遥测详情包（包含完整 GPS 轨迹 `route`、Garmin 原生分段遥测 `splits` 与五区间心率时长 `hrZones`），仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停、聚焦或点选的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
+3. `public/data/routes/<id>.json` —— 单场跑步按需遥测详情包（包含完整 GPS 轨迹 `route`、Garmin 原生分段遥测 `splits`、FIT 采样序列 `series` 与五区间心率时长 `hrZones`），仅对首屏票券最近 5 场活动、全马 PB 赛道及用户悬停、聚焦或点选的记录按需加载并内存缓存（[`src/data/loadRuns.ts`](src/data/loadRuns.ts)）。
 
 ### 480+ 场跑步历史档案（`CircuitLogSection`）
 

@@ -104,6 +104,8 @@
   --promo-contour-opacity: 1;
   --danger: #e11d48;
   --danger-rgb: 225, 29, 72;
+  --cadence: #b45309;
+  --cadence-rgb: 180, 83, 9;
   /* Motion tokens (Emil Kowalski / aiforui.dev strong curves) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -150,6 +152,8 @@
   --promo-contour-opacity: 0.78;
   --danger: #fb7185;
   --danger-rgb: 251, 113, 133;
+  --cadence: #fbbf24;
+  --cadence-rgb: 251, 191, 36;
 }
 
 @layer base {

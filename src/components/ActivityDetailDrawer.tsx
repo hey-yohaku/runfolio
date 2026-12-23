@@ -87,9 +87,23 @@ function hasStructuredIntensityList(splits: readonly ExtendedRunSplit[]): boolea
   return false;
 }
 
+interface LocalTelemetrySeries {
+  d: number[];
+  t?: number[];
+  p: number[];
+  h: number[];
+  c: number[];
+}
+
 type ExtendedTelemetryDetail = RunTelemetryDetail & {
   splits: ExtendedRunSplit[];
   laps?: ExtendedRunSplit[];
+  series?: LocalTelemetrySeries;
+};
+
+type ExtendedRunActivity = RunActivity & {
+  laps?: ExtendedRunSplit[];
+  series?: LocalTelemetrySeries;
 };
 
 const EMPTY_RUNS: RunActivity[] = [];
@@ -249,22 +263,383 @@ function buildXAxisTickIndices(
   return indices;
 }
 
-interface HrElevationChartProps {
-  splits: readonly ExtendedRunSplit[];
+type CurveMetricKey = 'pace' | 'hr' | 'cadence';
+type CurveViewMode = 'all' | CurveMetricKey;
+
+interface TelemetrySamplePoint {
+  d: number;
+  visD: number;
+  t: number;
+  p: number;
+  h: number;
+  c: number;
 }
 
-const HrElevationChart = memo(function HrElevationChart({
-  splits,
-}: HrElevationChartProps) {
+interface LapLookupRange {
+  endKm: number;
+  lapNum: number;
+  intensity: SplitIntensityKind | null;
+}
+
+interface ResolvedCurvesData {
+  samples: TelemetrySamplePoint[];
+  lapsRange: LapLookupRange[];
+  fastestPace: number;
+  maxHrVal: number;
+  maxCadenceVal: number;
+}
+
+function resolveTelemetrySamples(
+  series: LocalTelemetrySeries | undefined,
+  splits: readonly ExtendedRunSplit[],
+  runMaxHr?: number
+): ResolvedCurvesData {
+  const hasStructured = hasStructuredIntensityList(splits);
+  const lapsRange: LapLookupRange[] = [];
+  let cumSplitKm = 0;
+  for (let i = 0; i < splits.length; i++) {
+    const s = splits[i];
+    const dist =
+      typeof s.distanceKm === 'number' && Number.isFinite(s.distanceKm)
+        ? Math.max(0, s.distanceKm)
+        : 1;
+    cumSplitKm += dist;
+    lapsRange.push({
+      endKm: cumSplitKm,
+      lapNum: s.lapIndex ?? s.km ?? i + 1,
+      intensity: hasStructured ? normalizeSplitIntensity(s.intensity) : null,
+    });
+  }
+
+  const samples: TelemetrySamplePoint[] = [];
+  const hasValidSeries =
+    Boolean(series) &&
+    Array.isArray(series!.d) &&
+    series!.d.length >= 2 &&
+    Array.isArray(series!.p) &&
+    series!.p.length === series!.d.length &&
+    Array.isArray(series!.h) &&
+    series!.h.length === series!.d.length &&
+    Array.isArray(series!.c) &&
+    series!.c.length === series!.d.length;
+
+  if (hasValidSeries && series) {
+    const n = series.d.length;
+    const hasT = Array.isArray(series.t) && series.t.length === n;
+    let prevVis = 0;
+    for (let i = 0; i < n; i++) {
+      const d = Number.isFinite(series.d[i]) ? Math.max(0, series.d[i]) : 0;
+      const visD = i === 0 ? d : Math.max(d, prevVis + 0.002);
+      prevVis = visD;
+      samples.push({
+        d,
+        visD,
+        t: hasT && Number.isFinite(series.t![i]) ? Math.max(0, series.t![i]) : 0,
+        p: Number.isFinite(series.p[i]) && series.p[i] > 0 ? series.p[i] : 0,
+        h: Number.isFinite(series.h[i]) && series.h[i] > 0 ? series.h[i] : 0,
+        c: Number.isFinite(series.c[i]) && series.c[i] > 0 ? series.c[i] : 0,
+      });
+    }
+  } else if (splits.length >= 2) {
+    let curKm = 0;
+    let curVis = 0;
+    let curSec = 0;
+    if (!hasStructured) {
+      const s0 = splits[0];
+      samples.push({
+        d: 0,
+        visD: 0,
+        t: 0,
+        p: s0.paceSec > 0 ? s0.paceSec : 0,
+        h: s0.hr > 0 ? s0.hr : 0,
+        c: s0.cadence && s0.cadence > 0 ? s0.cadence : 0,
+      });
+    }
+    for (let i = 0; i < splits.length; i++) {
+      const s = splits[i];
+      const dist =
+        typeof s.distanceKm === 'number' && Number.isFinite(s.distanceKm)
+          ? Math.max(0, s.distanceKm)
+          : 1;
+      const dur =
+        typeof s.durationSec === 'number' &&
+        Number.isFinite(s.durationSec) &&
+        s.durationSec > 0
+          ? s.durationSec
+          : s.paceSec > 0 && dist > 0
+            ? Math.round(s.paceSec * dist)
+            : 0;
+      const p = Number.isFinite(s.paceSec) && s.paceSec > 0 ? s.paceSec : 0;
+      const h = Number.isFinite(s.hr) && s.hr > 0 ? s.hr : 0;
+      const c =
+        typeof s.cadence === 'number' && Number.isFinite(s.cadence) && s.cadence > 0
+          ? s.cadence
+          : 0;
+
+      if (hasStructured && dist > 0.02 && splits.length <= 48) {
+        const marginKm = i === 0 ? 0 : Math.min(0.03, dist * 0.12);
+        const startVis = i === 0 ? 0 : curVis + Math.max(0.005, marginKm);
+        samples.push({
+          d: round2(curKm + marginKm),
+          visD: startVis,
+          t: curSec,
+          p,
+          h,
+          c,
+        });
+      }
+      curKm += dist;
+      curVis += dist > 0 ? dist : 0.05;
+      curSec += dur;
+      samples.push({
+        d: round2(curKm),
+        visD: curVis,
+        t: curSec,
+        p,
+        h,
+        c,
+      });
+    }
+  }
+
+  let fastestPace = Infinity;
+  let maxHrVal =
+    typeof runMaxHr === 'number' && Number.isFinite(runMaxHr) && runMaxHr > 0
+      ? Math.round(runMaxHr)
+      : 0;
+  let maxCadenceVal = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const pt = samples[i];
+    if (pt.p > 0 && pt.p < fastestPace) fastestPace = pt.p;
+    if (pt.h > maxHrVal) maxHrVal = Math.round(pt.h);
+    if (pt.c > maxCadenceVal) maxCadenceVal = Math.round(pt.c);
+  }
+
+  return {
+    samples,
+    lapsRange,
+    fastestPace: fastestPace === Infinity ? 0 : fastestPace,
+    maxHrVal,
+    maxCadenceVal,
+  };
+}
+
+interface MetricLaneTick {
+  y: number;
+  label: string;
+}
+
+interface MetricLaneGeometry {
+  key: CurveMetricKey;
+  label: string;
+  color: string;
+  gradId: string;
+  laneTop: number;
+  laneBottom: number;
+  ticks: MetricLaneTick[];
+  segments: { line: string; area: string }[];
+  soloDots: [number, number][];
+  yCoords: (number | null)[];
+}
+
+const CURVE_METRIC_META: Record<
+  CurveMetricKey,
+  { label: string; color: string }
+> = {
+  pace: { label: '配速', color: 'var(--iris)' },
+  hr: { label: '心率', color: 'var(--danger)' },
+  cadence: { label: '步频', color: 'var(--cadence)' },
+};
+
+function buildMetricLaneGeometry(
+  key: CurveMetricKey,
+  samples: readonly TelemetrySamplePoint[],
+  xCoords: readonly number[],
+  laneTop: number,
+  laneBottom: number,
+  isSingleFocus: boolean,
+  gradId: string
+): MetricLaneGeometry {
+  const n = samples.length;
+  const meta = CURVE_METRIC_META[key];
+  const padY = isSingleFocus ? 10 : 7;
+  const plotTop = laneTop + padY;
+  const plotBottom = laneBottom - padY;
+  const plotH = Math.max(12, plotBottom - plotTop);
+
+  const rawVals: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const v =
+      key === 'pace' ? samples[i].p : key === 'hr' ? samples[i].h : samples[i].c;
+    if (v > 0) rawVals.push(v);
+  }
+
+  let toY: (v: number) => number;
+  let ticks: MetricLaneTick[] = [];
+
+  if (key === 'pace') {
+    const fastestP = rawVals.length > 0 ? Math.min(...rawVals) : 270;
+    const rawSlowestP = rawVals.length > 0 ? Math.max(...rawVals) : 360;
+    const clampedSlowP = Math.max(
+      fastestP + 16,
+      Math.min(rawSlowestP, Math.round(fastestP * 2.1))
+    );
+    const span = Math.max(16, clampedSlowP - fastestP);
+    const topSec = Math.max(90, fastestP - span * 0.08);
+    const botSec = clampedSlowP + span * 0.08;
+    const domSpan = Math.max(1, botSec - topSec);
+    // Inverted Y-axis: faster pace (smaller sec/km) -> smaller SVG y (higher on chart)
+    toY = (v: number) => {
+      const clamped = Math.max(topSec, Math.min(botSec, v));
+      return plotTop + ((clamped - topSec) / domSpan) * plotH;
+    };
+    const midP = Math.round((fastestP + clampedSlowP) / 2);
+    ticks = isSingleFocus
+      ? [
+          { y: toY(fastestP), label: formatPace(fastestP) },
+          { y: toY(midP), label: formatPace(midP) },
+          { y: toY(clampedSlowP), label: formatPace(clampedSlowP) },
+        ]
+      : [
+          { y: toY(fastestP), label: formatPace(fastestP) },
+          { y: toY(clampedSlowP), label: formatPace(clampedSlowP) },
+        ];
+  } else if (key === 'hr') {
+    const minVal = rawVals.length > 0 ? Math.min(...rawVals) : 120;
+    const maxVal = rawVals.length > 0 ? Math.max(...rawVals) : 175;
+    const low = Math.max(40, minVal - 5);
+    const high = Math.max(low + 12, maxVal + 5);
+    const domSpan = Math.max(1, high - low);
+    toY = (v: number) => {
+      const clamped = Math.max(low, Math.min(high, v));
+      return plotTop + (1 - (clamped - low) / domSpan) * plotH;
+    };
+    const topTick = Math.max(minVal + 4, maxVal);
+    const botTick = Math.min(topTick - 4, minVal);
+    const midTick = Math.round((topTick + botTick) / 2);
+    ticks = isSingleFocus
+      ? [
+          { y: toY(topTick), label: `${Math.round(topTick)}` },
+          { y: toY(midTick), label: `${midTick}` },
+          { y: toY(botTick), label: `${Math.round(botTick)}` },
+        ]
+      : [
+          { y: toY(topTick), label: `${Math.round(topTick)}` },
+          { y: toY(botTick), label: `${Math.round(botTick)}` },
+        ];
+  } else {
+    const maxC = rawVals.length > 0 ? Math.max(...rawVals) : 186;
+    const rawMinC = rawVals.length > 0 ? Math.min(...rawVals) : 164;
+    const clampedMinC = Math.min(
+      maxC - 8,
+      Math.max(rawMinC, Math.round(maxC * 0.62))
+    );
+    const low = Math.max(60, clampedMinC - 4);
+    const high = Math.max(low + 12, maxC + 4);
+    const domSpan = Math.max(1, high - low);
+    toY = (v: number) => {
+      const clamped = Math.max(low, Math.min(high, v));
+      return plotTop + (1 - (clamped - low) / domSpan) * plotH;
+    };
+    const topTick = maxC;
+    const botTick = Math.min(maxC - 4, Math.max(clampedMinC, rawMinC));
+    const midTick = Math.round((topTick + botTick) / 2);
+    ticks = isSingleFocus
+      ? [
+          { y: toY(topTick), label: `${Math.round(topTick)}` },
+          { y: toY(midTick), label: `${midTick}` },
+          { y: toY(botTick), label: `${Math.round(botTick)}` },
+        ]
+      : [
+          { y: toY(topTick), label: `${Math.round(topTick)}` },
+          { y: toY(botTick), label: `${Math.round(botTick)}` },
+        ];
+  }
+
+  const yCoords = new Array<number | null>(n);
+  const segments: { line: string; area: string }[] = [];
+  const soloDots: [number, number][] = [];
+  let runPts: [number, number][] = [];
+  const bY = round2(laneBottom);
+
+  const flushRun = () => {
+    if (runPts.length >= 2) {
+      const line = buildMonotoneCubicPath(runPts);
+      const firstX = round2(runPts[0][0]);
+      const lastX = round2(runPts[runPts.length - 1][0]);
+      segments.push({
+        line,
+        area: `${line} L ${lastX} ${bY} L ${firstX} ${bY} Z`,
+      });
+    } else if (runPts.length === 1) {
+      soloDots.push(runPts[0]);
+    }
+    runPts = [];
+  };
+
+  for (let i = 0; i < n; i++) {
+    const v =
+      key === 'pace' ? samples[i].p : key === 'hr' ? samples[i].h : samples[i].c;
+    if (v > 0) {
+      const y = toY(v);
+      yCoords[i] = y;
+      runPts.push([xCoords[i], y]);
+    } else {
+      yCoords[i] = null;
+      flushRun();
+    }
+  }
+  flushRun();
+
+  return {
+    key,
+    label: meta.label,
+    color: meta.color,
+    gradId,
+    laneTop,
+    laneBottom,
+    ticks,
+    segments,
+    soloDots,
+    yCoords,
+  };
+}
+
+interface TelemetryCurvesChartProps {
+  data: ResolvedCurvesData;
+  fallbackFastestPace: number;
+}
+
+const TelemetryCurvesChart = memo(function TelemetryCurvesChart({
+  data,
+  fallbackFastestPace,
+}: TelemetryCurvesChartProps) {
   const rawId = useId();
-  const hrGradId = useMemo(() => `hr-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`, [rawId]);
+  const safeUid = useMemo(() => rawId.replace(/[^a-zA-Z0-9_-]/g, ''), [rawId]);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [chartW, setChartW] = useState<number>(468);
+  const [mode, setMode] = useState<CurveViewMode>('all');
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
+  const { samples, lapsRange, fastestPace, maxHrVal, maxCadenceVal } = data;
+
+  const availableMetrics = useMemo<CurveMetricKey[]>(() => {
+    const list: CurveMetricKey[] = [];
+    if (samples.some((pt) => pt.p > 0)) list.push('pace');
+    if (samples.some((pt) => pt.h > 0)) list.push('hr');
+    if (samples.some((pt) => pt.c > 0)) list.push('cadence');
+    return list;
+  }, [samples]);
 
   useEffect(() => {
     setActiveIdx(null);
-  }, [splits]);
+  }, [samples]);
+
+  useEffect(() => {
+    if (mode !== 'all' && !availableMetrics.includes(mode)) {
+      setMode('all');
+    }
+  }, [mode, availableMetrics]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -281,161 +656,117 @@ const HrElevationChart = memo(function HrElevationChart({
     return () => ro.disconnect();
   }, []);
 
-  const chartH = 150;
-  const padTop = 8;
+  const effectiveMode: CurveViewMode =
+    mode !== 'all' && availableMetrics.includes(mode) ? mode : 'all';
+
+  const visibleMetrics = useMemo<CurveMetricKey[]>(() => {
+    if (effectiveMode === 'all') return availableMetrics;
+    return [effectiveMode];
+  }, [effectiveMode, availableMetrics]);
+
+  const padLeft = 38;
   const padRight = 6;
   const padBottom = 20;
+  const isSingleFocus = visibleMetrics.length <= 1;
+  const singlePlotTop = 6;
+  const singlePlotH = 148;
+  const stackedLaneH = 68;
 
   const {
-    hasHr,
-    hrMin,
-    hrMax,
-    hrTicks,
-    elevTop,
-    padLeft,
-    plotW,
-    plotH,
+    svgH,
+    plotTop,
     plotBottom,
-    elevLinePath,
-    elevAreaPath,
-    hrSegments,
-    singleHrDots,
-    xTickIndices,
+    xCoords,
     cumKm,
-    hasStructuredIntensity,
-    pointCoords,
+    xTickIndices,
+    lanes,
   } = useMemo(() => {
-    const n = splits.length;
-    const validHrs: number[] = [];
-    let maxElev = 0;
-    const cumActual = new Array<number>(n);
-    const cumVisual = new Array<number>(n);
-    let runActual = 0;
-    let runVisual = 0;
-    for (let i = 0; i < n; i++) {
-      const s = splits[i];
-      if (s.hr > 0) validHrs.push(s.hr);
-      if (s.elevM > maxElev) maxElev = s.elevM;
-      const rawDist =
-        typeof s.distanceKm === 'number' && Number.isFinite(s.distanceKm)
-          ? Math.max(0, s.distanceKm)
-          : 1;
-      runActual += rawDist;
-      runVisual += rawDist > 0 ? rawDist : 0.05;
-      cumActual[i] = runActual;
-      cumVisual[i] = runVisual;
-    }
-
-    const hasValidHr = validHrs.length > 0;
-    const minH = hasValidHr ? Math.max(0, Math.min(...validHrs) - 8) : 100;
-    const maxH = hasValidHr ? Math.max(...validHrs) + 8 : 180;
-    const midH = Math.round((minH + maxH) / 2);
-    const eTop = Math.max(5, Math.ceil(maxElev * 1.18));
-
-    const left = hasValidHr ? 32 : 28;
-    const pW = Math.max(1, chartW - left - padRight);
-    const pH = Math.max(1, chartH - padTop - padBottom);
-    const pBottom = padTop + pH;
-
-    const hrSpan = Math.max(1, maxH - minH);
-    const minVis = n > 0 ? cumVisual[0] : 0;
-    const visSpan = n > 1 ? Math.max(0.0001, cumVisual[n - 1] - minVis) : 1;
+    const n = samples.length;
+    const pW = Math.max(1, chartW - padLeft - padRight);
+    const minVis = n > 0 ? samples[0].visD : 0;
+    const visSpan = n > 1 ? Math.max(0.0001, samples[n - 1].visD - minVis) : 1;
     const xOffsetsPx = new Array<number>(n);
+    const xs = new Array<number>(n);
+    const distArr = new Array<number>(n);
     for (let i = 0; i < n; i++) {
-      xOffsetsPx[i] = n > 1 ? ((cumVisual[i] - minVis) / visSpan) * pW : pW * 0.5;
+      const off = n > 1 ? ((samples[i].visD - minVis) / visSpan) * pW : pW * 0.5;
+      xOffsetsPx[i] = off;
+      xs[i] = padLeft + off;
+      distArr[i] = samples[i].d;
     }
-    const toX = (i: number) => left + xOffsetsPx[i];
-    const toHrY = (hr: number) => padTop + (1 - (hr - minH) / hrSpan) * pH;
-    const toElevY = (elev: number) =>
-      padTop + (1 - Math.max(0, elev) / eTop) * pH;
 
-    const elevPts: [number, number][] = new Array(n);
-    const coords: { x: number; hrY: number | null; elevY: number }[] = new Array(n);
-    const segments: { line: string; area: string }[] = [];
-    const soloDots: [number, number][] = [];
-    let currentHrRun: [number, number][] = [];
-
-    const flushHrRun = () => {
-      if (currentHrRun.length >= 2) {
-        const line = buildMonotoneCubicPath(currentHrRun);
-        const firstX = round2(currentHrRun[0][0]);
-        const lastX = round2(currentHrRun[currentHrRun.length - 1][0]);
-        const bY = round2(pBottom);
-        segments.push({
-          line,
-          area: `${line} L ${lastX} ${bY} L ${firstX} ${bY} Z`,
-        });
-      } else if (currentHrRun.length === 1) {
-        soloDots.push(currentHrRun[0]);
-      }
-      currentHrRun = [];
-    };
-
-    for (let i = 0; i < n; i++) {
-      const x = toX(i);
-      const ey = toElevY(splits[i].elevM);
-      elevPts[i] = [x, ey];
-      if (splits[i].hr > 0) {
-        const hy = toHrY(splits[i].hr);
-        coords[i] = { x, hrY: hy, elevY: ey };
-        currentHrRun.push([x, hy]);
-      } else {
-        coords[i] = { x, hrY: null, elevY: ey };
-        flushHrRun();
-      }
+    const builtLanes: MetricLaneGeometry[] = [];
+    if (isSingleFocus) {
+      const mKey = visibleMetrics[0] ?? 'pace';
+      const lTop = singlePlotTop;
+      const lBot = singlePlotTop + singlePlotH;
+      builtLanes.push(
+        buildMetricLaneGeometry(
+          mKey,
+          samples,
+          xs,
+          lTop,
+          lBot,
+          true,
+          `curve-grad-${mKey}-${safeUid}`
+        )
+      );
+      return {
+        svgH: lBot + padBottom,
+        plotTop: lTop,
+        plotBottom: lBot,
+        xCoords: xs,
+        cumKm: distArr,
+        xTickIndices: buildXAxisTickIndices(distArr, xOffsetsPx, pW),
+        lanes: builtLanes,
+      };
     }
-    flushHrRun();
 
-    const eLine = buildMonotoneCubicPath(elevPts);
-    const eArea =
-      elevPts.length >= 2
-        ? `${eLine} L ${round2(elevPts[elevPts.length - 1][0])} ${round2(pBottom)} L ${round2(elevPts[0][0])} ${round2(pBottom)} Z`
-        : '';
-
-    const ticks = hasValidHr
-      ? [
-          { y: toHrY(maxH), label: `${Math.round(maxH)}` },
-          { y: toHrY(midH), label: `${midH}` },
-          { y: toHrY(minH), label: `${Math.round(minH)}` },
-        ]
-      : [
-          { y: toElevY(eTop), label: `${eTop}m` },
-          { y: toElevY(Math.round(eTop / 2)), label: `${Math.round(eTop / 2)}m` },
-          { y: toElevY(0), label: '0m' },
-        ];
-
+    for (let idx = 0; idx < visibleMetrics.length; idx++) {
+      const mKey = visibleMetrics[idx];
+      const lTop = idx * stackedLaneH;
+      const lBot = (idx + 1) * stackedLaneH;
+      builtLanes.push(
+        buildMetricLaneGeometry(
+          mKey,
+          samples,
+          xs,
+          lTop,
+          lBot,
+          false,
+          `curve-grad-${mKey}-${safeUid}`
+        )
+      );
+    }
+    const totalPlotBottom = visibleMetrics.length * stackedLaneH;
     return {
-      hasHr: hasValidHr,
-      hrMin: minH,
-      hrMax: maxH,
-      hrTicks: ticks,
-      elevTop: eTop,
-      padLeft: left,
-      plotW: pW,
-      plotH: pH,
-      plotBottom: pBottom,
-      elevLinePath: eLine,
-      elevAreaPath: eArea,
-      hrSegments: segments,
-      singleHrDots: soloDots,
-      xTickIndices: buildXAxisTickIndices(cumActual, xOffsetsPx, pW),
-      cumKm: cumActual,
-      hasStructuredIntensity: hasStructuredIntensityList(splits),
-      pointCoords: coords,
+      svgH: totalPlotBottom + padBottom,
+      plotTop: 0,
+      plotBottom: totalPlotBottom,
+      xCoords: xs,
+      cumKm: distArr,
+      xTickIndices: buildXAxisTickIndices(distArr, xOffsetsPx, pW),
+      lanes: builtLanes,
     };
-  }, [splits, chartW]);
+  }, [
+    samples,
+    chartW,
+    isSingleFocus,
+    visibleMetrics,
+    safeUid,
+  ]);
 
   const updatePointerIndex = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
-      const n = pointCoords.length;
+      const n = xCoords.length;
       if (n < 2) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0) return;
       const relX = ((e.clientX - rect.left) / rect.width) * chartW;
       let nearest = 0;
-      let minDist = Math.abs(pointCoords[0].x - relX);
+      let minDist = Math.abs(xCoords[0] - relX);
       for (let i = 1; i < n; i++) {
-        const dist = Math.abs(pointCoords[i].x - relX);
+        const dist = Math.abs(xCoords[i] - relX);
         if (dist < minDist) {
           minDist = dist;
           nearest = i;
@@ -443,7 +774,7 @@ const HrElevationChart = memo(function HrElevationChart({
       }
       setActiveIdx((prev) => (prev === nearest ? prev : nearest));
     },
-    [pointCoords, chartW]
+    [xCoords, chartW]
   );
 
   const handlePointerLeave = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -452,261 +783,460 @@ const HrElevationChart = memo(function HrElevationChart({
     }
   }, []);
 
-  const safeIdx =
-    activeIdx !== null && activeIdx >= 0 && activeIdx < splits.length ? activeIdx : null;
-  const activeSplit = safeIdx !== null ? splits[safeIdx] : null;
-  const activeCoord = safeIdx !== null ? pointCoords[safeIdx] : null;
-  const activeRatio =
-    activeCoord !== null && plotW > 0
-      ? (activeCoord.x - padLeft) / plotW
-      : 0.5;
-  const activeIntensityKind =
-    activeSplit && hasStructuredIntensity
-      ? normalizeSplitIntensity(activeSplit.intensity)
-      : null;
+  if (samples.length < 2 || availableMetrics.length === 0) return null;
 
-  // Keep domain values referenced cleanly for debugging/a11y
-  void hrMin;
-  void hrMax;
-  void elevTop;
-  void plotH;
+  const safeIdx =
+    activeIdx !== null && activeIdx >= 0 && activeIdx < samples.length
+      ? activeIdx
+      : null;
+  const activePt = safeIdx !== null ? samples[safeIdx] : null;
+  const activeX = safeIdx !== null ? xCoords[safeIdx] : null;
+
+  let matchedLap: LapLookupRange | null = null;
+  if (activePt && lapsRange.length > 0) {
+    matchedLap = lapsRange[lapsRange.length - 1];
+    for (let i = 0; i < lapsRange.length; i++) {
+      if (activePt.d <= lapsRange[i].endKm + 0.005) {
+        matchedLap = lapsRange[i];
+        break;
+      }
+    }
+  }
+
+  const totalDistKm = samples[samples.length - 1]?.d ?? 0;
+  const summaryFastest = fastestPace > 0 ? fastestPace : fallbackFastestPace;
+
+  const filterPills: { key: CurveViewMode; label: string; dotColor?: string }[] =
+    availableMetrics.length > 1
+      ? [
+          { key: 'all', label: '全部' },
+          ...availableMetrics.map((k) => ({
+            key: k,
+            label: CURVE_METRIC_META[k].label,
+            dotColor: CURVE_METRIC_META[k].color,
+          })),
+        ]
+      : availableMetrics.map((k) => ({
+          key: k,
+          label: CURVE_METRIC_META[k].label,
+          dotColor: CURVE_METRIC_META[k].color,
+        }));
 
   return (
-    <div
-      className="h-[172px] w-full rounded-[4px] border p-2.5 select-none touch-pan-y"
-      style={{
-        borderColor: 'var(--line)',
-        backgroundColor: 'var(--surface)',
-      }}
-    >
-      <div
-        ref={boxRef}
-        className="relative h-full w-full"
-        onPointerDown={updatePointerIndex}
-        onPointerMove={updatePointerIndex}
-        onPointerLeave={handlePointerLeave}
-      >
-        <svg
-          viewBox={`0 0 ${chartW} ${chartH}`}
-          className="block h-full w-full overflow-visible"
-          role="img"
-          aria-label="心率与爬升剖面图"
+    <section className="mt-5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3
+          className="text-xs font-semibold font-cjk tracking-[0.02em]"
+          style={{ color: 'var(--ink-secondary)' }}
         >
-          <defs>
-            <linearGradient id={hrGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--iris)" stopOpacity="0.26" />
-              <stop offset="100%" stopColor="var(--iris)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
+          配速 · 心率 · 步频
+        </h3>
 
-          {/* Horizontal dashed grid lines + Left Y-axis DINish labels */}
-          {hrTicks.map((t, idx) => (
-            <g key={idx}>
-              <line
-                x1={padLeft}
-                y1={round2(t.y)}
-                x2={chartW - padRight}
-                y2={round2(t.y)}
-                stroke="var(--line)"
-                strokeDasharray="3 3"
-                strokeWidth="1"
-              />
-              <text
-                x={padLeft - 6}
-                y={round2(t.y + 3.5)}
-                textAnchor="end"
-                fontFamily="DINish, sans-serif"
-                fontSize="11"
-                fill="var(--ink-muted)"
-              >
-                {t.label}
-              </text>
-            </g>
-          ))}
-
-          {/* Elevation area + stroke */}
-          {elevAreaPath && (
-            <path d={elevAreaPath} fill="var(--surface-subtle)" fillOpacity="0.88" />
-          )}
-          {elevLinePath && (
-            <path
-              d={elevLinePath}
-              fill="none"
-              stroke="var(--ink-muted)"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.78"
-            />
-          )}
-
-          {/* Heart Rate area + smooth monotone cubic spline */}
-          {hasHr &&
-            hrSegments.map((seg, idx) => (
-              <g key={idx}>
-                <path d={seg.area} fill={`url(#${hrGradId})`} />
-                <path
-                  d={seg.line}
-                  fill="none"
-                  stroke="var(--iris)"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </g>
-            ))}
-
-          {singleHrDots.map((pt, idx) => (
-            <circle
-              key={idx}
-              cx={round2(pt[0])}
-              cy={round2(pt[1])}
-              r="3"
-              fill="var(--iris)"
-            />
-          ))}
-
-          {/* Bottom X-axis smart-stepped split ticks */}
-          {xTickIndices.map((splitIdx, pos) => {
-            const x = round2(pointCoords[splitIdx].x);
-            const anchor =
-              pos === 0
-                ? 'start'
-                : pos === xTickIndices.length - 1
-                  ? 'end'
-                  : 'middle';
+        <div
+          role="group"
+          aria-label="切换趋势图"
+          className="inline-flex items-center gap-1"
+        >
+          {filterPills.map((pill) => {
+            const isSelected =
+              availableMetrics.length <= 1 || effectiveMode === pill.key;
             return (
-              <text
-                key={splitIdx}
-                x={x}
-                y={chartH - 3}
-                textAnchor={anchor}
-                fontFamily="DINish, sans-serif"
-                fontSize="11"
-                fill="var(--ink-muted)"
+              <button
+                key={pill.key}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setMode(pill.key)}
+                style={{
+                  backgroundColor: isSelected
+                    ? 'var(--surface-subtle)'
+                    : 'transparent',
+                  borderColor: isSelected ? 'var(--line-strong)' : 'var(--line)',
+                  color: isSelected ? 'var(--ink)' : 'var(--ink-muted)',
+                }}
+                className="inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[11px] font-cjk font-medium leading-tight cursor-pointer transition-colors duration-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-hover)] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[var(--ink)]"
               >
-                {formatCumKmTick(cumKm[splitIdx])}
-              </text>
+                {pill.dotColor && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: pill.dotColor }}
+                  />
+                )}
+                {pill.label}
+              </button>
             );
           })}
+        </div>
+      </div>
 
-          {/* Interactive scrub cursor + active dot */}
-          {activeCoord && activeSplit && (
-            <g pointerEvents="none">
-              <line
-                x1={round2(activeCoord.x)}
-                y1={padTop}
-                x2={round2(activeCoord.x)}
-                y2={round2(plotBottom)}
-                stroke="var(--line-strong)"
-                strokeDasharray="3 3"
-                strokeWidth="1"
-              />
-              {activeCoord.hrY !== null ? (
-                <>
-                  <circle
-                    cx={round2(activeCoord.x)}
-                    cy={round2(activeCoord.hrY)}
-                    r="5.5"
-                    fill="var(--iris)"
-                    opacity="0.2"
-                  />
-                  <circle
-                    cx={round2(activeCoord.x)}
-                    cy={round2(activeCoord.hrY)}
-                    r="3.5"
-                    fill="var(--iris)"
-                    stroke="var(--surface)"
-                    strokeWidth="1.5"
-                  />
-                </>
-              ) : (
-                <circle
-                  cx={round2(activeCoord.x)}
-                  cy={round2(activeCoord.elevY)}
-                  r="3.2"
-                  fill="var(--ink-muted)"
-                  stroke="var(--surface)"
-                  strokeWidth="1.5"
-                />
-              )}
-            </g>
-          )}
-        </svg>
-
-        {/* Clamped floating tooltip card */}
-        {activeCoord && activeSplit && (
-          <div
-            className="pointer-events-none absolute top-0.5 z-10 rounded-[4px] border px-2.5 py-1.5 text-[11px] whitespace-nowrap"
-            style={{
-              left: `${(activeCoord.x / chartW) * 100}%`,
-              transform:
-                activeRatio < 0.28
-                  ? 'translateX(6px)'
-                  : activeRatio > 0.72
-                    ? 'translateX(calc(-100% - 6px))'
-                    : 'translateX(-50%)',
-              backgroundColor: 'var(--surface)',
-              borderColor: 'var(--line-strong)',
-              boxShadow: 'var(--plate-shadow)',
-              color: 'var(--ink)',
-            }}
-          >
-            <div className="flex items-center gap-1.5 leading-none">
-              <span className="font-din font-bold">
-                #{activeSplit.lapIndex ?? activeSplit.km}
-              </span>
-              {activeIntensityKind && (
+      <div
+        className="w-full rounded-[6px] border p-2.5 sm:p-3 select-none touch-pan-y"
+        style={{
+          borderColor: 'var(--line)',
+          backgroundColor: 'var(--surface)',
+        }}
+      >
+        {/* Top Live Telemetry Readout Bar (zero-jitter tabular DINish) */}
+        <div
+          className="mb-2 flex min-h-[22px] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-2 text-[11px]"
+          style={{ borderColor: 'var(--line)' }}
+        >
+          {activePt ? (
+            <>
+              <div className="flex items-center gap-1.5 whitespace-nowrap leading-none">
                 <span
-                  className="rounded-[3px] px-1 py-0.5 text-[10px] font-cjk font-semibold leading-none"
-                  style={{
-                    backgroundColor:
-                      activeIntensityKind === 'rest' ||
-                      activeIntensityKind === 'recovery'
-                        ? 'var(--surface-subtle)'
-                        : 'rgba(var(--iris-rgb), 0.14)',
-                    color:
-                      activeIntensityKind === 'rest' ||
-                      activeIntensityKind === 'recovery'
-                        ? 'var(--ink-muted)'
-                        : 'var(--iris)',
-                  }}
+                  className="font-din font-bold"
+                  style={{ color: 'var(--ink)' }}
                 >
-                  {INTENSITY_LABEL_ZH[activeIntensityKind]}
+                  {activePt.d.toFixed(2)} km
                 </span>
-              )}
-              <span
-                className="font-din font-medium"
+                {activePt.t > 0 && (
+                  <>
+                    <span style={{ color: 'var(--ink-dimmed)' }}>·</span>
+                    <span
+                      className="font-din font-medium"
+                      style={{ color: 'var(--ink-secondary)' }}
+                    >
+                      {formatDurationClock(activePt.t)}
+                    </span>
+                  </>
+                )}
+                {matchedLap && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-[3px] px-1.5 py-0.5 text-[10px] leading-none"
+                    style={{
+                      backgroundColor: 'var(--surface-subtle)',
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    <span className="font-din font-semibold">
+                      #{matchedLap.lapNum}
+                    </span>
+                    {matchedLap.intensity && (
+                      <>
+                        <span>·</span>
+                        <span
+                          className="font-cjk font-semibold"
+                          style={{
+                            color:
+                              matchedLap.intensity === 'rest' ||
+                              matchedLap.intensity === 'recovery'
+                                ? 'var(--ink-muted)'
+                                : 'var(--iris)',
+                          }}
+                        >
+                          {INTENSITY_LABEL_ZH[matchedLap.intensity]}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 whitespace-nowrap font-din font-semibold leading-none">
+                <span style={{ color: 'var(--iris)' }}>
+                  {activePt.p > 0 ? formatPace(activePt.p) : '--'}
+                </span>
+                <span style={{ color: 'var(--ink-dimmed)' }}>·</span>
+                <span style={{ color: 'var(--danger)' }}>
+                  {activePt.h > 0 ? `${Math.round(activePt.h)} bpm` : '--'}
+                </span>
+                <span style={{ color: 'var(--ink-dimmed)' }}>·</span>
+                <span style={{ color: 'var(--cadence)' }}>
+                  {activePt.c > 0 ? `${Math.round(activePt.c)} spm` : '--'}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div
+                className="flex items-center gap-1.5 whitespace-nowrap leading-none"
                 style={{ color: 'var(--ink-muted)' }}
               >
-                {(activeSplit.distanceKm ?? 1).toFixed(2)} km
-              </span>
-            </div>
-            <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--ink-secondary)' }}>
-              配速{' '}
-              <span className="font-din font-semibold" style={{ color: 'var(--ink)' }}>
-                {activeSplit.paceSec > 0 ? formatPace(activeSplit.paceSec) : '--'}
-              </span>
-            </div>
-            <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--iris)' }}>
-              心率{' '}
-              <span className="font-din font-semibold">
-                {activeSplit.hr > 0 ? `${activeSplit.hr} bpm` : '--'}
-              </span>
-            </div>
-            <div
-              className="mt-1 font-cjk leading-none"
-              style={{ color: 'var(--ink-muted)' }}
-            >
-              爬升{' '}
-              <span className="font-din font-medium">
-                +{Math.max(0, Math.round(activeSplit.elevM))} m
-              </span>
-            </div>
-          </div>
-        )}
+                <span className="font-cjk">全程</span>
+                <span
+                  className="font-din font-medium"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {totalDistKm.toFixed(2)} km
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 whitespace-nowrap leading-none">
+                <span className="inline-flex items-baseline gap-1">
+                  <span
+                    className="font-cjk"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    最快
+                  </span>
+                  <span
+                    className="font-din font-semibold"
+                    style={{ color: 'var(--iris)' }}
+                  >
+                    {summaryFastest > 0 ? formatPace(summaryFastest) : '--'}
+                  </span>
+                </span>
+                <span className="inline-flex items-baseline gap-1">
+                  <span
+                    className="font-cjk"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    最大
+                  </span>
+                  <span
+                    className="font-din font-semibold"
+                    style={{ color: 'var(--danger)' }}
+                  >
+                    {maxHrVal > 0 ? `${maxHrVal} bpm` : '--'}
+                  </span>
+                </span>
+                <span className="inline-flex items-baseline gap-1">
+                  <span
+                    className="font-cjk"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    最大
+                  </span>
+                  <span
+                    className="font-din font-semibold"
+                    style={{ color: 'var(--cadence)' }}
+                  >
+                    {maxCadenceVal > 0 ? `${maxCadenceVal} spm` : '--'}
+                  </span>
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div
+          ref={boxRef}
+          className="relative w-full"
+          style={{ height: `${svgH}px` }}
+          onPointerDown={updatePointerIndex}
+          onPointerMove={updatePointerIndex}
+          onPointerLeave={handlePointerLeave}
+        >
+          <svg
+            viewBox={`0 0 ${chartW} ${svgH}`}
+            className="block h-full w-full overflow-visible"
+            role="img"
+            aria-label="配速、心率与步频趋势图"
+          >
+            <defs>
+              <linearGradient
+                id={`curve-grad-pace-${safeUid}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop offset="0%" stopColor="var(--iris)" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="var(--iris)" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient
+                id={`curve-grad-hr-${safeUid}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop offset="0%" stopColor="var(--danger)" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="var(--danger)" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient
+                id={`curve-grad-cadence-${safeUid}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop
+                  offset="0%"
+                  stopColor="var(--cadence)"
+                  stopOpacity="0.16"
+                />
+                <stop
+                  offset="100%"
+                  stopColor="var(--cadence)"
+                  stopOpacity="0"
+                />
+              </linearGradient>
+            </defs>
+
+            {lanes.map((lane, laneIdx) => {
+              const midY = round2((lane.laneTop + lane.laneBottom) / 2);
+              return (
+                <g key={lane.key}>
+                  {/* Grid lines + Y-axis labels */}
+                  {isSingleFocus ? (
+                    lane.ticks.map((tk, tIdx) => (
+                      <g key={tIdx}>
+                        <line
+                          x1={padLeft}
+                          y1={round2(tk.y)}
+                          x2={chartW - padRight}
+                          y2={round2(tk.y)}
+                          stroke="var(--line)"
+                          strokeDasharray="3 3"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={padLeft - 6}
+                          y={round2(tk.y + 3.5)}
+                          textAnchor="end"
+                          fontFamily="DINish, sans-serif"
+                          fontSize="10.5"
+                          fill="var(--ink-muted)"
+                        >
+                          {tk.label}
+                        </text>
+                      </g>
+                    ))
+                  ) : (
+                    <>
+                      <line
+                        x1={padLeft}
+                        y1={midY}
+                        x2={chartW - padRight}
+                        y2={midY}
+                        stroke="var(--line)"
+                        strokeDasharray="3 3"
+                        strokeWidth="1"
+                        opacity="0.7"
+                      />
+                      {lane.ticks.map((tk, tIdx) => (
+                        <text
+                          key={tIdx}
+                          x={padLeft - 6}
+                          y={round2(tk.y + 3.5)}
+                          textAnchor="end"
+                          fontFamily="DINish, sans-serif"
+                          fontSize="10"
+                          fill="var(--ink-muted)"
+                        >
+                          {tk.label}
+                        </text>
+                      ))}
+                      <text
+                        x={padLeft + 4}
+                        y={round2(lane.laneTop + 12)}
+                        fontFamily="OPPO Sans 4.0, PingFang SC, sans-serif"
+                        fontSize="10"
+                        fontWeight="600"
+                        fill={lane.color}
+                        opacity="0.88"
+                      >
+                        {lane.label}
+                      </text>
+                    </>
+                  )}
+
+                  {/* Area + Smooth Monotone Cubic Spline */}
+                  {lane.segments.map((seg, sIdx) => (
+                    <g key={sIdx}>
+                      <path d={seg.area} fill={`url(#${lane.gradId})`} />
+                      <path
+                        d={seg.line}
+                        fill="none"
+                        stroke={lane.color}
+                        strokeWidth={isSingleFocus ? '2' : '1.75'}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+
+                  {lane.soloDots.map((pt, dIdx) => (
+                    <circle
+                      key={dIdx}
+                      cx={round2(pt[0])}
+                      cy={round2(pt[1])}
+                      r="2.6"
+                      fill={lane.color}
+                    />
+                  ))}
+
+                  {/* Lane separator hairline */}
+                  {!isSingleFocus && laneIdx < lanes.length && (
+                    <line
+                      x1={padLeft}
+                      y1={round2(lane.laneBottom)}
+                      x2={chartW - padRight}
+                      y2={round2(lane.laneBottom)}
+                      stroke="var(--line)"
+                      strokeWidth="1"
+                    />
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Shared Bottom X-axis */}
+            {xTickIndices.map((ptIdx, pos) => {
+              const x = round2(xCoords[ptIdx]);
+              const anchor =
+                pos === 0
+                  ? 'start'
+                  : pos === xTickIndices.length - 1
+                    ? 'end'
+                    : 'middle';
+              return (
+                <text
+                  key={ptIdx}
+                  x={x}
+                  y={svgH - 3}
+                  textAnchor={anchor}
+                  fontFamily="DINish, sans-serif"
+                  fontSize="10.5"
+                  fill="var(--ink-muted)"
+                >
+                  {formatCumKmTick(cumKm[ptIdx])}
+                </text>
+              );
+            })}
+
+            {/* Continuous synchronized crosshair + active dots across all lanes */}
+            {activeX !== null && safeIdx !== null && (
+              <g pointerEvents="none">
+                <line
+                  x1={round2(activeX)}
+                  y1={round2(plotTop)}
+                  x2={round2(activeX)}
+                  y2={round2(plotBottom)}
+                  stroke="var(--line-strong)"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                {lanes.map((lane) => {
+                  const yVal = lane.yCoords[safeIdx];
+                  if (yVal === null) return null;
+                  return (
+                    <g key={lane.key}>
+                      <circle
+                        cx={round2(activeX)}
+                        cy={round2(yVal)}
+                        r="5.5"
+                        fill={lane.color}
+                        opacity="0.2"
+                      />
+                      <circle
+                        cx={round2(activeX)}
+                        cy={round2(yVal)}
+                        r="3.3"
+                        fill={lane.color}
+                        stroke="var(--surface)"
+                        strokeWidth="1.5"
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+          </svg>
+        </div>
       </div>
-    </div>
+    </section>
   );
 });
 
@@ -941,12 +1471,21 @@ export function ActivityDetailDrawer({
     return total;
   }, [hrZones]);
 
-  const showProfileChart = useMemo(
-    () =>
-      displayedSplits.length >= 2 &&
-      displayedSplits.some((s) => s.hr > 0 || s.elevM > 0),
-    [displayedSplits]
-  );
+  const curvesData = useMemo<ResolvedCurvesData>(() => {
+    if (!activeRun) {
+      return {
+        samples: [],
+        lapsRange: [],
+        fastestPace: 0,
+        maxHrVal: 0,
+        maxCadenceVal: 0,
+      };
+    }
+    const rawSeries =
+      (activeTelemetry as ExtendedTelemetryDetail | null | undefined)?.series ??
+      (activeRun as ExtendedRunActivity).series;
+    return resolveTelemetrySamples(rawSeries, displayedSplits, activeRun.maxHr);
+  }, [activeRun, activeTelemetry, displayedSplits]);
 
   if (!activeRun) return null;
 
@@ -1694,39 +2233,11 @@ export function ActivityDetailDrawer({
             </section>
           )}
 
-          {/* Pure-SVG HR & Elevation Profile */}
-          {showProfileChart && (
-            <section className="mt-5">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3
-                  className="text-xs font-semibold font-cjk tracking-[0.02em]"
-                  style={{ color: 'var(--ink-secondary)' }}
-                >
-                  心率 &amp; 爬升剖面
-                </h3>
-                <div
-                  className="flex items-center gap-3 text-[11px] font-cjk"
-                  style={{ color: 'var(--ink-muted)' }}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-0.5 w-3 rounded-[1px]"
-                      style={{ backgroundColor: 'var(--iris)' }}
-                    />
-                    心率
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-0.5 w-3 rounded-[1px]"
-                      style={{ backgroundColor: 'var(--ink-muted)' }}
-                    />
-                    爬升
-                  </span>
-                </div>
-              </div>
-              <HrElevationChart splits={displayedSplits} />
-            </section>
-          )}
+          {/* Synchronized Garmin FIT Telemetry Curves (Pace · HR · Cadence) */}
+          <TelemetryCurvesChart
+            data={curvesData}
+            fallbackFastestPace={fastest}
+          />
 
           {/* Optional Story Note */}
           {activeRun.storyNote && (

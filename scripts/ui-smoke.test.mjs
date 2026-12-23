@@ -223,11 +223,47 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
   assert.match(fullHtml, /190/);
   assert.match(fullHtml, /\+12m/);
   assert.match(fullHtml, /0m/);
+  assert.match(fullHtml, />0K</);
   assert.match(fullHtml, />2K</);
   assert.match(fullHtml, />5\.4K</);
   assert.match(fullHtml, /心率区间分布/);
   assert.match(fullHtml, /Z4/);
-  assert.match(fullHtml, /心率 &amp; 爬升剖面/);
+  assert.match(fullHtml, /配速 · 心率 · 步频/);
+  assert.match(fullHtml, /aria-label="配速、心率与步频趋势图"/);
+  assert.match(fullHtml, /aria-label="切换趋势图"/);
+  assert.doesNotMatch(fullHtml, /心率 &amp; 爬升剖面/);
+
+  const seriesHtml = renderToStaticMarkup(
+    React.createElement(ActivityDetailDrawer, {
+      run: baseRun,
+      telemetry: {
+        ...telemetry,
+        series: {
+          d: [0, 1.6, 3.4, 5.1, 6.9, 8.6, 10.24],
+          t: [0, 480, 960, 1480, 1940, 2400, 2740],
+          p: [330, 290, 244, 360, 248, 300, 336],
+          h: [126, 150, 175, 148, 181, 166, 152],
+          c: [174, 182, 192, 168, 194, 185, 179],
+        },
+      },
+      isTelemetryLoading: false,
+      theme: 'light',
+      onClose: () => {},
+    })
+  );
+  assert.match(seriesHtml, /配速 · 心率 · 步频/);
+  assert.match(seriesHtml, /10\.24 km/);
+  assert.match(seriesHtml, /4&#x27;04&quot;/);
+  assert.match(seriesHtml, /181 bpm/);
+  assert.match(seriesHtml, /194 spm/);
+  assert.match(seriesHtml, />10\.2K</);
+  const fastTickMatch = seriesHtml.match(/y="([0-9.]+)"[^>]*>4&#x27;04&quot;<\/text>/);
+  const slowTickMatch = seriesHtml.match(/y="([0-9.]+)"[^>]*>6&#x27;00&quot;<\/text>/);
+  assert.ok(fastTickMatch && slowTickMatch, '配速纵轴应渲染最快与最慢刻度');
+  assert.ok(
+    Number(fastTickMatch[1]) < Number(slowTickMatch[1]),
+    '配速纵轴必须倒置（越快 y 越小、位置越高）'
+  );
 
   const standardSplitsHtml = renderToStaticMarkup(
     React.createElement(ActivityDetailDrawer, {
