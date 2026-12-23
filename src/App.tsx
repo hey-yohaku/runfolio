@@ -19,6 +19,7 @@ const EMPTY_DATASET: RunsDataset = {
 };
 
 const THEME_KEY = 'runfolio-theme';
+const LEGACY_THEME_KEY = 'gavin-run-theme';
 const NOW = new Date();
 const CURRENT_YEAR = String(NOW.getFullYear());
 const CURRENT_MONTH_INDEX = NOW.getMonth();
@@ -44,9 +45,18 @@ function getInitialTheme(): ThemeMode {
 
 function getSavedTheme(): string | null {
   try {
-    return window.localStorage.getItem(THEME_KEY);
+    return window.localStorage.getItem(THEME_KEY) || window.localStorage.getItem(LEGACY_THEME_KEY);
   } catch {
     return null;
+  }
+}
+
+function clearSavedTheme(): void {
+  try {
+    window.localStorage.removeItem(THEME_KEY);
+    window.localStorage.removeItem(LEGACY_THEME_KEY);
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -82,14 +92,19 @@ export function App() {
     }
   }, [theme]);
 
-  // Follow OS color scheme while the visitor has never picked a theme explicitly.
+  // Follow OS color scheme unless an opposite manual override is saved;
+  // when the OS catches up to a manual choice, clear storage to re-sync automatically.
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = (e: MediaQueryListEvent) => {
+      const osTheme: ThemeMode = e.matches ? 'dark' : 'light';
       const saved = getSavedTheme();
       if (saved !== 'light' && saved !== 'dark') {
-        setTheme(e.matches ? 'dark' : 'light');
+        setTheme(osTheme);
+      } else if (saved === osTheme) {
+        clearSavedTheme();
+        setTheme(osTheme);
       }
     };
     mq.addEventListener('change', handleChange);
@@ -337,10 +352,15 @@ export function App() {
   const handleToggleTheme = useCallback(() => {
     setTheme((t) => {
       const next: ThemeMode = t === 'light' ? 'dark' : 'light';
-      try {
-        window.localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // Ignore storage errors
+      if (next === getSystemTheme()) {
+        clearSavedTheme();
+      } else {
+        try {
+          window.localStorage.setItem(THEME_KEY, next);
+          window.localStorage.removeItem(LEGACY_THEME_KEY);
+        } catch {
+          // Ignore storage errors
+        }
       }
       return next;
     });
