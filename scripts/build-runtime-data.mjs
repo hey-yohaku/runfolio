@@ -162,12 +162,28 @@ function normalizeDetailSplits(splits) {
     if (!s || typeof s !== 'object') continue
     const paceSec = Math.round(Number(s.paceSec) || 0)
     if (paceSec <= 0) continue
-    out.push({
-      km: Math.max(1, Math.round(Number(s.km) || i + 1)),
+    const item = {
+      km: Math.max(1, Math.round(Number(s.km ?? s.lapIndex) || i + 1)),
       paceSec,
       hr: Math.max(0, Math.round(Number(s.hr) || 0)),
       elevM: Math.round(Number(s.elevM) || 0),
-    })
+    }
+    const distanceKm = Number(s.distanceKm)
+    if (Number.isFinite(distanceKm) && distanceKm > 0) {
+      item.distanceKm = Math.round(distanceKm * 100) / 100
+    }
+    const durationSec = Number(s.durationSec)
+    if (Number.isFinite(durationSec) && durationSec > 0) {
+      item.durationSec = Math.round(durationSec)
+    }
+    const cadence = Number(s.cadence)
+    if (Number.isFinite(cadence) && cadence > 0) {
+      item.cadence = Math.round(cadence)
+    }
+    if (typeof s.intensity === 'string' && s.intensity.trim()) {
+      item.intensity = s.intensity.trim()
+    }
+    out.push(item)
   }
   return out
 }
@@ -186,17 +202,20 @@ export function buildRouteFiles(input) {
     if (!a || !(Number(a.distanceKm) > 0)) continue
     const route = Array.isArray(a.route) ? a.route.map(([lat, lng]) => [round4(lat), round4(lng)]) : []
     const splits = normalizeDetailSplits(a.splits)
+    const laps = normalizeDetailSplits(a.laps)
     const hrZones = normalizeHrZones(a.hrZones)
     if (route.length >= 2) {
       routes.set(a.id, route)
       thumbs[a.id] = downsampleRoute(a.route)
     }
-    if (route.length >= 2 || splits.length > 0 || hrZones.length > 0) {
-      details.set(a.id, {
+    if (route.length >= 2 || splits.length > 0 || laps.length > 0 || hrZones.length > 0) {
+      const detail = {
         route: route.length >= 2 ? route : [],
         splits,
         hrZones,
-      })
+      }
+      if (laps.length > 0) detail.laps = laps
+      details.set(a.id, detail)
     }
   }
   return { routes, details, thumbs }

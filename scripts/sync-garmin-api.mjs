@@ -29,11 +29,13 @@ import os from 'node:os'
 import zlib from 'node:zlib'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  buildNativeFitSplits,
   buildSplits,
   extractCityFromLocation,
   finalize,
   formatLocalIso,
   inferType,
+  normalizeSplitElevation,
   parseFitData,
   writeJsonAtomic,
 } from './garmin-common.mjs'
@@ -50,11 +52,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /* ---------------- CLI ---------------- */
 function parseArgs(argv) {
-  const args = { force: false, delay: 350, limit: 50 }
+  const args = { force: false, backfillSplits: false, concurrency: 6, delay: 350, limit: 50 }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--help' || a === '-h') args.help = true
     else if (a === '--force') args.force = true
+    else if (a === '--backfill-splits') args.backfillSplits = true
+    else if (a === '--concurrency') args.concurrency = Math.max(1, Number(argv[++i]) || 6)
     else if (a === '--api-key') args.apiKey = argv[++i]
     else if (a === '--api-key-file') args.apiKeyFile = argv[++i]
     else if (a === '--since') args.since = argv[++i]
@@ -370,6 +374,36 @@ export function computeHrZones(records, durationSec, maxHr, customThresholds = n
   return totals.map((t) => Math.round(t))
 }
 
+/** 将 Garmin `/activity-service/activity/:id/splits` (`lapDTOs`) 转换为原生 splits / laps */
+export function parseGarminApiSplits(splitsPayload) {
+  const dtoList = Array.isArray(splitsPayload)
+    ? splitsPayload
+    : Array.isArray(splitsPayload?.lapDTOs)
+      ? splitsPayload.lapDTOs
+      : []
+  if (dtoList.length === 0) return { splits: [], laps: [] }
+  const mappedLaps = dtoList.map((d) => ({
+    total_distance: Number(d.distance ?? d.totalDistance) || 0,
+    total_timer_time: Number(d.movingDuration ?? d.duration ?? d.elapsedDuration) || 0,
+    total_elapsed_time: Number(d.elapsedDuration ?? d.duration) || 0,
+    avg_heart_rate: Number(d.averageHR ?? d.avgHr) || 0,
+    avg_running_cadence: Number(d.averageRunCadence ?? d.avgRunCadence) || 0,
+    total_ascent: Number(d.elevationGain ?? d.totalAscent) || 0,
+    intensity: typeof d.intensityType === 'string' ? d.intensityType.toLowerCase() : undefined,
+  }))
+  return buildNativeFitSplits({ laps: mappedLaps, records: [] })
+}
+
+async function fetchNativeGarminSplitsFallback(activityId, token, request = apiRequest) {
+  try {
+    const splitsPayload = await request(token, `/activity-service/activity/${activityId}/splits`)
+    if (splitsPayload) return parseGarminApiSplits(splitsPayload)
+  } catch (e) {
+    console.warn(`  ! 活动 ${activityId} 的 /splits 回退接口获取失败：${e.message}`)
+  }
+  return { splits: [], laps: [] }
+}
+
 /* ---------------- build activity ---------------- */
 async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThresholds = null, zone1Floor = 0) {
   const activityId = item.activityId
@@ -384,7 +418,7 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
       if (fitBuf) fitData = await parseFitData(fitBuf)
     }
   } catch (e) {
-    console.warn(`  ! 活动 ${activityId} 的 FIT 文件获取失败，将仅使用摘要数据：${e.message}`)
+    console.warn(`  ! 活动 ${activityId} 的 FIT 文件获取失败，尝试 /splits 回退：${e.message}`)
   }
 
   const s = fitData?.session || {}
@@ -416,6 +450,13 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
   const date = formatLocalIso(item.startTimeLocal || item.startTimeGMT || s.start_time)
   const hrZones = computeHrZones(records, durationSec, personalMaxHr, zoneThresholds, zone1Floor)
 
+  let native = fitData ? buildNativeFitSplits(fitData) : { splits: [], laps: [] }
+  if (native.splits.length === 0) {
+    native = await fetchNativeGarminSplitsFallback(activityId, token)
+  }
+  const splits =
+    native.splits.length > 0 ? native.splits : buildSplits(route, timestamps, hrs, elevs, distanceKm)
+
   const raw = {
     id: `garmin-${activityId}`,
     date,
@@ -432,10 +473,78 @@ async function buildActivityFromGarmin(item, token, personalMaxHr = 185, zoneThr
     elevationGainM: elev,
     calories,
     route,
-    splits: buildSplits(route, timestamps, hrs, elevs),
+    splits,
+    ...(native.laps.length > 0 ? { laps: native.laps } : {}),
     hrZones,
   }
   return finalize(raw)
+}
+
+async function backfillExistingSplits(token, concurrency = 6) {
+  if (!fs.existsSync(OUT)) {
+    throw new Error(`未找到 ${OUT}`)
+  }
+  const existing = JSON.parse(fs.readFileSync(OUT, 'utf8'))
+  const targets = existing.filter((a) => a && /^garmin-\d+$/.test(String(a.id)))
+  console.log(`正在并发回填 ${targets.length} 条 Garmin 活动的原生分段 (concurrency=${concurrency})…`)
+
+  let cursor = 0
+  let updated = 0
+  let withLaps = 0
+  let failed = 0
+
+  async function worker() {
+    while (true) {
+      const idx = cursor++
+      if (idx >= targets.length) break
+      const act = targets[idx]
+      const activityId = String(act.id).replace(/^garmin-/, '')
+      try {
+        let native = { splits: [], laps: [] }
+        try {
+          const zipBuf = await apiRequest(token, `/download-service/files/activity/${activityId}`, {
+            accept: 'application/zip, application/x-zip-compressed, application/octet-stream',
+            binary: true,
+          })
+          if (zipBuf && zipBuf.length) {
+            const fitBuf = extractFitFromZip(zipBuf)
+            if (fitBuf) {
+              const fitData = await parseFitData(fitBuf)
+              native = buildNativeFitSplits(fitData)
+            }
+          }
+        } catch {
+          /* fallback to /splits */
+        }
+        if (native.splits.length === 0) {
+          native = await fetchNativeGarminSplitsFallback(activityId, token)
+        }
+        if (native.splits.length > 0) {
+          const elevM = Math.round(Number(act.elevationGainM) || 0)
+          act.splits = normalizeSplitElevation(native.splits, elevM)
+          if (native.laps.length > 0) {
+            act.laps = normalizeSplitElevation(native.laps, elevM)
+            withLaps++
+          } else {
+            delete act.laps
+          }
+          updated++
+        } else {
+          failed++
+        }
+      } catch (e) {
+        failed++
+        console.warn(`  ! [${idx + 1}/${targets.length}] ${act.id} 回填失败：${e.message}`)
+      }
+      if ((idx + 1) % 50 === 0 || idx + 1 === targets.length) {
+        console.log(`  进度：${idx + 1}/${targets.length}（已更新 ${updated}，含间歇分段 ${withLaps}，失败 ${failed}）`)
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length || 1) }, () => worker()))
+  writeJsonAtomic(OUT, existing)
+  console.log(`\n✓ 原生分段回填完成：已更新 ${updated}/${targets.length} 条（其中 ${withLaps} 条含结构化训练分段 laps）→ ${OUT}`)
 }
 
 /** 示例 mock 数据判定：保留 Garmin 同步与本地导入的 GPX / CSV / FIT 活动 */
@@ -460,6 +569,11 @@ async function main() {
   console.log('正在获取 Garmin access token…')
   const token = await obtainToken(apiKey)
   console.log('✓ access token 获取成功')
+
+  if (args.backfillSplits) {
+    await backfillExistingSplits(token, args.concurrency)
+    return
+  }
 
   console.log('正在拉取跑步活动列表…')
   const items = []

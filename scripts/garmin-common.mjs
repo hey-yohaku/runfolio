@@ -175,24 +175,45 @@ export function computeElevationGain(elevs, hysteresis = 1.5) {
   return gain
 }
 
-export function buildSplits(route, timestamps, hrs, elevs) {
+function extractFitCadenceSpm(rawCadence, fractional = 0) {
+  const base = Number(rawCadence) || 0
+  if (base <= 0) return 0
+  const total = base + (Number(fractional) || 0)
+  return Math.round(total > 130 ? total : total * 2)
+}
+
+export function buildSplits(route, timestamps, hrs, elevs, targetDistanceKm = 0) {
   const splits = []
-  if (!timestamps || timestamps.length !== route.length) return splits
+  if (!route || route.length < 2 || !timestamps || timestamps.length !== route.length) return splits
   const ELEV_HYSTERESIS = 1.5 // 米：过滤气压/GPS 海拔抖动
+
+  const cumDist = new Array(route.length).fill(0)
+  for (let i = 1; i < route.length; i++) {
+    cumDist[i] = cumDist[i - 1] + haversine(route[i - 1], route[i])
+  }
+  const rawTotalM = cumDist[route.length - 1]
+  if (rawTotalM <= 0) return splits
+  const targetM = Number(targetDistanceKm) > 0 ? Number(targetDistanceKm) * 1000 : rawTotalM
+  const distScale = targetM / rawTotalM
+
+  const tsMs = timestamps.map((t) => (t != null ? new Date(t).getTime() : NaN))
+  if (!Number.isFinite(tsMs[0]) || !Number.isFinite(tsMs[tsMs.length - 1])) return splits
+
   let km = 1
-  let distAcc = 0
-  let tStart = timestamps[0]
+  let splitStartMs = tsMs[0]
   let hrSum = 0
   let hrCnt = 0
   let elevGain = 0
   let elevRef = elevs && Number.isFinite(elevs[0]) ? elevs[0] : null
+
   for (let i = 1; i < route.length; i++) {
-    const seg = haversine(route[i - 1], route[i])
-    distAcc += seg
-    if (hrs && hrs[i]) {
-      hrSum += hrs[i]
-      hrCnt++
-    }
+    const d0 = cumDist[i - 1] * distScale
+    const d1 = cumDist[i] * distScale
+    const t0 = tsMs[i - 1]
+    const t1 = tsMs[i]
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) continue
+
+    let stepElev = 0
     if (elevs && Number.isFinite(elevs[i])) {
       const e = elevs[i]
       if (elevRef === null) {
@@ -200,34 +221,417 @@ export function buildSplits(route, timestamps, hrs, elevs) {
       } else {
         const diff = e - elevRef
         if (diff >= ELEV_HYSTERESIS) {
-          elevGain += diff
+          stepElev = diff
           elevRef = e
         } else if (diff <= -ELEV_HYSTERESIS) {
           elevRef = e
         }
       }
     }
-    while (distAcc >= km * 1000) {
-      const elapsed = (new Date(timestamps[i]) - new Date(tStart)) / 1000
-      const frac = (distAcc - (km - 1) * 1000) / 1000
-      const paceSec = Math.round(elapsed / frac)
-      if (paceSec > 120 && paceSec < 1200) {
+
+    const hrVal = hrs && hrs[i] ? Number(hrs[i]) : 0
+    if (hrVal > 0) {
+      hrSum += hrVal
+      hrCnt++
+    }
+
+    let segStartD = d0
+    let segStartMs = t0
+    let remElev = stepElev
+
+    while (d1 >= km * 1000) {
+      const targetD = km * 1000
+      const spanD = d1 - segStartD
+      const frac = spanD > 0 ? (targetD - segStartD) / spanD : 1
+      const crossMs = segStartMs + frac * (t1 - segStartMs)
+      elevGain += remElev * frac
+      remElev *= 1 - frac
+
+      const durationSec = Math.round((crossMs - splitStartMs) / 1000)
+      const paceSec = durationSec
+      if (paceSec > 90 && paceSec < 1800) {
         splits.push({
           km,
+          distanceKm: 1,
+          durationSec,
           paceSec,
           hr: hrCnt ? Math.round(hrSum / hrCnt) : 0,
           elevM: Math.round(elevGain),
         })
       }
       km++
-      tStart = timestamps[i]
-      hrSum = 0
-      hrCnt = 0
+      splitStartMs = crossMs
+      segStartD = targetD
+      segStartMs = crossMs
+      hrSum = hrVal > 0 && d1 > targetD ? hrVal : 0
+      hrCnt = hrVal > 0 && d1 > targetD ? 1 : 0
       elevGain = 0
-      if (elevs && Number.isFinite(elevs[i])) elevRef = elevs[i]
+    }
+
+    elevGain += remElev
+  }
+
+  const remM = targetM - (km - 1) * 1000
+  if (remM >= 50) {
+    const rawDistKm = remM / 1000
+    const distanceKm = Math.round(rawDistKm * 100) / 100
+    const durationSec = Math.max(1, Math.round((tsMs[tsMs.length - 1] - splitStartMs) / 1000))
+    const paceSec = Math.round(durationSec / rawDistKm)
+    if (paceSec > 90 && paceSec < 1800) {
+      splits.push({
+        km,
+        distanceKm,
+        durationSec,
+        paceSec,
+        hr: hrCnt ? Math.round(hrSum / hrCnt) : 0,
+        elevM: Math.round(elevGain),
+      })
     }
   }
   return splits
+}
+
+function interpolateOneKmSplitsFromSamples(samples, sessionDistM = 0, sessionTimerSec = 0) {
+  if (!Array.isArray(samples) || samples.length === 0) return []
+  const ELEV_HYSTERESIS = 1.5
+  const splits = []
+  let km = 1
+  let splitStartD = samples[0].d
+  let splitStartT = samples[0].t
+  let hrWeightedSum = 0
+  let hrWeight = 0
+  let cadWeightedSum = 0
+  let cadWeight = 0
+  let elevGain = 0
+  let elevRef = samples[0].elev
+
+  for (let k = 1; k < samples.length; k++) {
+    const prev = samples[k - 1]
+    const curr = samples[k]
+
+    let stepElev = 0
+    if (curr.elev !== null && Number.isFinite(curr.elev)) {
+      if (elevRef === null || !Number.isFinite(elevRef)) {
+        elevRef = curr.elev
+      } else {
+        const diff = curr.elev - elevRef
+        if (diff >= ELEV_HYSTERESIS) {
+          stepElev = diff
+          elevRef = curr.elev
+        } else if (diff <= -ELEV_HYSTERESIS) {
+          elevRef = curr.elev
+        }
+      }
+    } else if (curr.stepAscent > 0) {
+      stepElev = curr.stepAscent
+    }
+
+    let segStartD = prev.d
+    let segStartT = prev.t
+    let remStepElev = stepElev
+
+    while (curr.d >= km * 1000) {
+      const targetD = km * 1000
+      const spanD = curr.d - segStartD
+      const frac = spanD > 0 ? (targetD - segStartD) / spanD : 1
+      const crossT = segStartT + frac * (curr.t - segStartT)
+      const dt = Math.max(0, crossT - segStartT)
+      const w = dt > 0 ? dt : spanD > 0 ? frac : 1
+
+      const segHr = curr.hr > 0 ? curr.hr : prev.hr
+      if (segHr > 0) {
+        hrWeightedSum += segHr * w
+        hrWeight += w
+      }
+      const segCad = curr.cad > 0 ? curr.cad : prev.cad
+      if (segCad > 0) {
+        cadWeightedSum += segCad * w
+        cadWeight += w
+      }
+      elevGain += remStepElev * frac
+      remStepElev *= 1 - frac
+
+      const durationSec = Math.max(1, Math.round(crossT - splitStartT))
+      splits.push({
+        km,
+        distanceKm: 1,
+        durationSec,
+        paceSec: durationSec,
+        hr: hrWeight > 0 ? Math.round(hrWeightedSum / hrWeight) : 0,
+        cadence: cadWeight > 0 ? Math.round(cadWeightedSum / cadWeight) : 0,
+        elevM: Math.round(elevGain),
+      })
+
+      km += 1
+      splitStartD = targetD
+      splitStartT = crossT
+      segStartD = targetD
+      segStartT = crossT
+      hrWeightedSum = 0
+      hrWeight = 0
+      cadWeightedSum = 0
+      cadWeight = 0
+      elevGain = 0
+    }
+
+    const remDt = Math.max(0, curr.t - segStartT)
+    if (remDt > 0 || curr.d > segStartD) {
+      const w = remDt > 0 ? remDt : 1
+      const segHr = curr.hr > 0 ? curr.hr : prev.hr
+      if (segHr > 0) {
+        hrWeightedSum += segHr * w
+        hrWeight += w
+      }
+      const segCad = curr.cad > 0 ? curr.cad : prev.cad
+      if (segCad > 0) {
+        cadWeightedSum += segCad * w
+        cadWeight += w
+      }
+      elevGain += remStepElev
+    }
+  }
+
+  const last = samples[samples.length - 1]
+  const endD =
+    sessionDistM > last.d && sessionDistM - last.d <= 60
+      ? sessionDistM
+      : last.d
+  const endT =
+    sessionTimerSec >= last.t && sessionTimerSec - last.t <= 30
+      ? sessionTimerSec
+      : last.t
+
+  const remDistM = endD - splitStartD
+  if (remDistM >= 50) {
+    const rawDistKm = remDistM / 1000
+    const distanceKm = Math.round(rawDistKm * 100) / 100
+    const durationSec = Math.max(1, Math.round(endT - splitStartT))
+    const paceSec = Math.round(durationSec / rawDistKm)
+    if (paceSec > 0 && Number.isFinite(paceSec)) {
+      splits.push({
+        km,
+        distanceKm,
+        durationSec,
+        paceSec,
+        hr: hrWeight > 0 ? Math.round(hrWeightedSum / hrWeight) : last.hr || 0,
+        cadence: cadWeight > 0 ? Math.round(cadWeightedSum / cadWeight) : last.cad || 0,
+        elevM: Math.round(elevGain),
+      })
+    }
+  }
+
+  return splits
+}
+
+/**
+ * 从 Garmin 原生 FIT 数据提取 1km 分段（splits）与结构化训练分段（laps）：
+ * - Case A：fitData.laps 为 Garmin 1km 自动计圈（非末圈均在 960..1040m 且末圈 <= 1040m），直接采用原生 lap 数据（末圈 >= 50m 保留）
+ * - Case B：结构化间歇训练 / 手动计圈（如 NWS-10*3min），用手表校准的 rec.distance 插值生成 1km splits，并同时导出原生训练分段 laps
+ * - Fallback：既无有效 laps 又无 rec.distance 时回退到 GPS 轨迹分段
+ */
+export function buildNativeFitSplits(fitData) {
+  if (!fitData || typeof fitData !== 'object') return { splits: [], laps: [] }
+  const session = fitData.session || {}
+  const rawLaps = Array.isArray(fitData.laps)
+    ? fitData.laps
+    : Array.isArray(session.laps)
+      ? session.laps
+      : []
+  const records = Array.isArray(fitData.records) ? fitData.records : []
+
+  const validLaps = rawLaps.filter(
+    (l) =>
+      l &&
+      Number(l.total_distance) > 0 &&
+      (Number(l.total_timer_time) > 0 || Number(l.total_elapsed_time) > 0),
+  )
+
+  const isAutoOneKmLaps =
+    validLaps.length >= 1 &&
+    validLaps.slice(0, -1).every((l) => {
+      const d = Number(l.total_distance) || 0
+      return d >= 960 && d <= 1040
+    }) &&
+    Number(validLaps[validLaps.length - 1].total_distance) <= 1040
+
+  // Case A: Garmin 1-km Auto-Lap
+  if (isAutoOneKmLaps) {
+    const splits = []
+    for (let i = 0; i < validLaps.length; i++) {
+      const lap = validLaps[i]
+      const distM = Number(lap.total_distance) || 0
+      const isLast = i === validLaps.length - 1
+      if (isLast && distM < 50) continue
+      const rawDistKm = distM / 1000
+      if (rawDistKm <= 0) continue
+      const distanceKm = Math.round(rawDistKm * 100) / 100
+      const durationSec = Math.max(
+        1,
+        Math.round(Number(lap.total_timer_time || lap.total_elapsed_time) || 0),
+      )
+      const paceSec = Math.round(durationSec / rawDistKm)
+      if (paceSec <= 0 || !Number.isFinite(paceSec)) continue
+      splits.push({
+        km: splits.length + 1,
+        distanceKm,
+        durationSec,
+        paceSec,
+        hr: Math.round(Number(lap.avg_heart_rate) || 0),
+        cadence: extractFitCadenceSpm(
+          lap.avg_running_cadence ?? lap.avg_cadence,
+          lap.fractional_avg_cadence,
+        ),
+        elevM: Math.round(Number(lap.total_ascent) || 0),
+      })
+    }
+    return { splits, laps: [] }
+  }
+
+  // Case B: Structured workout intervals / manual laps + watch-calibrated rec.distance
+  const laps = []
+  if (validLaps.length >= 2) {
+    for (let i = 0; i < validLaps.length; i++) {
+      const lap = validLaps[i]
+      const distM = Number(lap.total_distance) || 0
+      if (distM < 10) continue
+      const rawDistKm = distM / 1000
+      const distanceKm = Math.round(rawDistKm * 100) / 100
+      if (distanceKm <= 0) continue
+      const durationSec = Math.max(
+        1,
+        Math.round(Number(lap.total_timer_time || lap.total_elapsed_time) || 0),
+      )
+      const paceSec = Math.round(durationSec / rawDistKm)
+      if (paceSec <= 0 || !Number.isFinite(paceSec)) continue
+      const entry = {
+        km: laps.length + 1,
+        lapIndex: laps.length + 1,
+        distanceKm,
+        durationSec,
+        paceSec,
+        hr: Math.round(Number(lap.avg_heart_rate) || 0),
+        cadence: extractFitCadenceSpm(
+          lap.avg_running_cadence ?? lap.avg_cadence,
+          lap.fractional_avg_cadence,
+        ),
+        elevM: Math.round(Number(lap.total_ascent) || 0),
+      }
+      if (typeof lap.intensity === 'string' && lap.intensity.trim()) {
+        entry.intensity = lap.intensity.trim().toLowerCase()
+      }
+      laps.push(entry)
+    }
+  }
+
+  // Build 1-km splits from watch-calibrated rec.distance & rec.timer_time / rec.timestamp
+  const samples = []
+  let firstTsMs = null
+  let usedRelativeTs = false
+  for (const rec of records) {
+    if (!rec) continue
+    const d = Number(rec.distance)
+    if (!Number.isFinite(d) || d < 0) continue
+    let tSec = Number(rec.timer_time)
+    if (!Number.isFinite(tSec)) {
+      const ms = rec.timestamp != null ? new Date(rec.timestamp).getTime() : NaN
+      if (!Number.isFinite(ms)) continue
+      if (firstTsMs === null) firstTsMs = ms
+      tSec = (ms - firstTsMs) / 1000
+      usedRelativeTs = true
+    }
+    const prev = samples[samples.length - 1]
+    const clampedD = prev ? Math.max(prev.d, d) : d
+    const clampedT = prev ? Math.max(prev.t, tSec) : Math.max(0, tSec)
+    const hr = Number(rec.heart_rate) || 0
+    const cad = extractFitCadenceSpm(rec.cadence ?? rec.running_cadence, rec.fractional_cadence)
+    const rawElev = rec.enhanced_altitude ?? rec.altitude
+    const elev =
+      rawElev !== undefined && rawElev !== null && Number.isFinite(Number(rawElev))
+        ? Number(rawElev)
+        : null
+    samples.push({ d: clampedD, t: clampedT, hr, cad, elev, stepAscent: 0 })
+  }
+
+  if (samples.length >= 2 && samples[samples.length - 1].d >= 50) {
+    if (samples[0].d > 0 && samples[0].d < 100) {
+      if (usedRelativeTs && samples[0].t === 0) {
+        const totalSpanD = samples[samples.length - 1].d - samples[0].d
+        const totalSpanT = samples[samples.length - 1].t - samples[0].t
+        const v0 =
+          samples[1].d > samples[0].d && samples[1].t > samples[0].t
+            ? (samples[1].d - samples[0].d) / (samples[1].t - samples[0].t)
+            : totalSpanD > 0 && totalSpanT > 0
+              ? totalSpanD / totalSpanT
+              : 0
+        const dt0 = v0 > 0 ? samples[0].d / v0 : 0
+        if (dt0 > 0) {
+          for (const s of samples) s.t += dt0
+        }
+      }
+      samples.unshift({
+        d: 0,
+        t: 0,
+        hr: samples[0].hr,
+        cad: samples[0].cad,
+        elev: samples[0].elev,
+        stepAscent: 0,
+      })
+    }
+
+    const sessionDistM = Number(session.total_distance) || 0
+    const sessionTimerSec = Number(session.total_timer_time || session.total_elapsed_time) || 0
+    const splits = interpolateOneKmSplitsFromSamples(samples, sessionDistM, sessionTimerSec)
+    if (splits.length > 0) return { splits, laps }
+  }
+
+  // Fallback when records have no rec.distance but structured validLaps exist (e.g. /splits API DTOs)
+  if (validLaps.length >= 1) {
+    const lapSamples = [{ d: 0, t: 0, hr: 0, cad: 0, elev: null, stepAscent: 0 }]
+    let cumD = 0
+    let cumT = 0
+    for (const lap of validLaps) {
+      const d = Number(lap.total_distance) || 0
+      const t = Number(lap.total_timer_time || lap.total_elapsed_time) || 0
+      if (d <= 0 || t <= 0) continue
+      cumD += d
+      cumT += t
+      lapSamples.push({
+        d: cumD,
+        t: cumT,
+        hr: Math.round(Number(lap.avg_heart_rate) || 0),
+        cad: extractFitCadenceSpm(
+          lap.avg_running_cadence ?? lap.avg_cadence,
+          lap.fractional_avg_cadence,
+        ),
+        elev: null,
+        stepAscent: Math.max(0, Number(lap.total_ascent) || 0),
+      })
+    }
+    if (lapSamples.length >= 2 && cumD >= 50) {
+      const splits = interpolateOneKmSplitsFromSamples(lapSamples, cumD, cumT)
+      if (splits.length > 0) return { splits, laps }
+    }
+  }
+
+  // Final fallback: GPS route haversine (plain GPX / legacy FIT without distance)
+  if (records.length >= 2) {
+    const route = []
+    const timestamps = []
+    const hrs = []
+    const elevs = []
+    for (const rec of records) {
+      if (rec && rec.position_lat && rec.position_long) {
+        route.push([Number(rec.position_lat.toFixed(5)), Number(rec.position_long.toFixed(5))])
+        timestamps.push(rec.timestamp)
+        hrs.push(rec.heart_rate || 0)
+        elevs.push(Number(rec.enhanced_altitude ?? rec.altitude ?? 0))
+      }
+    }
+    const targetKm = Number(session.total_distance) > 0 ? Number(session.total_distance) / 1000 : 0
+    return { splits: buildSplits(route, timestamps, hrs, elevs, targetKm), laps }
+  }
+
+  return { splits: [], laps }
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -293,6 +697,137 @@ export function normalizeSplitElevation(splits, targetM) {
   return splits.map((sp, i) => ({ ...sp, elevM: result[i] }))
 }
 
+/**
+ * 修正历史由 GPS haversine 产生的分段溢出（如 12.86km 生成完整 13K 分段）并对齐 Garmin 距离与用时：
+ * - 完整公里 1..floor(distanceKm) 标记 distanceKm: 1
+ * - 末尾余量 >= 0.05 km 时生成单个末尾分段（distanceKm = remKm），余量 < 0.05 km 时移除多余溢出分段
+ */
+export function normalizeActivitySplitsToDistance(activity) {
+  if (!activity || typeof activity !== 'object') return []
+  const distKm = Number(activity.distanceKm) || 0
+  const totalDur = Math.round(Number(activity.durationSec) || 0)
+  const elevGainM = Math.round(Number(activity.elevationGainM) || 0)
+  const src = Array.isArray(activity.splits) ? activity.splits : []
+  if (src.length === 0 || distKm <= 0) return src
+
+  const fullKm = Math.floor(distKm + 1e-9)
+  const remKm = Math.round((distKm - fullKm) * 100) / 100
+  const hasPartial = remKm >= 0.05
+
+  if (fullKm === 0) {
+    if (!hasPartial) return []
+    const durationSec = totalDur > 0 ? totalDur : Math.max(1, Math.round((Number(src[0].paceSec) || 300) * remKm))
+    const paceSec = Math.round(durationSec / remKm)
+    return normalizeSplitElevation(
+      [
+        {
+          km: 1,
+          distanceKm: remKm,
+          durationSec,
+          paceSec,
+          hr: Math.round(Number(src[0].hr) || 0),
+          ...(Number(src[0].cadence) > 0 ? { cadence: Math.round(Number(src[0].cadence)) } : {}),
+          elevM: Math.round(Number(src[0].elevM) || 0),
+        },
+      ],
+      elevGainM,
+    )
+  }
+
+  const fullSplits = src.slice(0, fullKm).map((s, idx) => ({
+    km: idx + 1,
+    distanceKm: 1,
+    paceSec: Math.max(1, Math.round(Number(s.paceSec) || 0)),
+    hr: Math.max(0, Math.round(Number(s.hr) || 0)),
+    ...(Number(s.cadence) > 0 ? { cadence: Math.round(Number(s.cadence)) } : {}),
+    elevM: Math.max(0, Math.round(Number(s.elevM) || 0)),
+  }))
+
+  let partialBase = null
+  if (hasPartial) {
+    if (src.length >= fullKm + 1) {
+      const extras = src.slice(fullKm)
+      const avgExtraPace = Math.max(
+        1,
+        Math.round(extras.reduce((sum, x) => sum + (Number(x.paceSec) || 0), 0) / extras.length),
+      )
+      const validHrs = extras.filter((x) => Number(x.hr) > 0)
+      const avgExtraHr = validHrs.length
+        ? Math.round(validHrs.reduce((sum, x) => sum + Number(x.hr), 0) / validHrs.length)
+        : 0
+      const validCads = extras.filter((x) => Number(x.cadence) > 0)
+      const avgExtraCad = validCads.length
+        ? Math.round(validCads.reduce((sum, x) => sum + Number(x.cadence), 0) / validCads.length)
+        : 0
+      const sumExtraElev = extras.reduce((sum, x) => sum + Math.max(0, Number(x.elevM) || 0), 0)
+      partialBase = {
+        km: fullKm + 1,
+        distanceKm: remKm,
+        paceSec: avgExtraPace,
+        hr: avgExtraHr,
+        ...(avgExtraCad > 0 ? { cadence: avgExtraCad } : {}),
+        elevM: sumExtraElev,
+      }
+    } else if (fullSplits.length > 0) {
+      const last = fullSplits[fullSplits.length - 1]
+      partialBase = {
+        km: fullKm + 1,
+        distanceKm: remKm,
+        paceSec: last.paceSec,
+        hr: last.hr,
+        ...(last.cadence ? { cadence: last.cadence } : {}),
+        elevM: 0,
+      }
+    }
+  } else if (src.length > fullKm && fullSplits.length > 0) {
+    const extraElev = src.slice(fullKm).reduce((sum, x) => sum + Math.max(0, Number(x.elevM) || 0), 0)
+    fullSplits[fullSplits.length - 1].elevM += extraElev
+  }
+
+  const all = partialBase ? [...fullSplits, partialBase] : fullSplits
+  const rawDurModel = all.reduce((sum, s) => sum + s.paceSec * s.distanceKm, 0)
+  const targetDur =
+    totalDur > 0
+      ? hasPartial
+        ? totalDur
+        : Math.round(totalDur * (fullKm / distKm))
+      : 0
+  const scale = rawDurModel > 0 && targetDur > 0 ? targetDur / rawDurModel : 1
+
+  let timed
+  if (targetDur > 0 && scale >= 0.95 && scale <= 1.8) {
+    const exactDurs = all.map((s) => s.paceSec * s.distanceKm * scale)
+    const rounded = exactDurs.map((d) => Math.max(1, Math.round(d)))
+    let diff = targetDur - rounded.reduce((x, y) => x + y, 0)
+    const order = exactDurs
+      .map((d, i) => ({ i, frac: diff > 0 ? d - Math.floor(d) : Math.ceil(d) - d }))
+      .sort((x, y) => y.frac - x.frac)
+    for (let k = 0; k < order.length && diff !== 0; k++) {
+      const idx = order[k].i
+      if (diff > 0) {
+        rounded[idx] += 1
+        diff -= 1
+      } else if (rounded[idx] > 1) {
+        rounded[idx] -= 1
+        diff += 1
+      }
+    }
+    timed = all.map((s, i) => {
+      const durationSec = rounded[i]
+      const paceSec = s.distanceKm === 1 ? durationSec : Math.round(durationSec / s.distanceKm)
+      return { ...s, durationSec, paceSec }
+    })
+  } else {
+    timed = all.map((s) => {
+      const durationSec = Math.max(1, Math.round(s.paceSec * s.distanceKm))
+      const paceSec = s.distanceKm === 1 ? durationSec : Math.round(durationSec / s.distanceKm)
+      return { ...s, durationSec, paceSec }
+    })
+  }
+
+  return normalizeSplitElevation(timed, elevGainM)
+}
+
 export function inferType(name, distKm) {
   const n = (name || '').toLowerCase()
   if (/marathon|马拉松|半马|全马|race|比赛/.test(n)) return 'race'
@@ -331,6 +866,9 @@ export function finalize(a) {
     calories: Math.round(a.calories || 0),
     route,
     splits,
+    ...(Array.isArray(a.laps) && a.laps.length > 0
+      ? { laps: normalizeSplitElevation(a.laps, elevationGainM) }
+      : {}),
     hrZones: a.hrZones || [0, 0, 0, 0, 0],
     ...(a.note ? { note: a.note } : {}),
   }
@@ -360,13 +898,19 @@ export function parseFitData(buffer) {
     parser.parse(buffer, (err, data) => {
       if (err) return reject(err)
       const sessions = data.sessions || []
-      resolve({ session: sessions[0] || {}, activity: data.activity || {}, records: data.records || [] })
+      resolve({
+        session: sessions[0] || {},
+        activity: data.activity || {},
+        laps: data.laps || sessions[0]?.laps || [],
+        records: data.records || [],
+      })
     })
   })
 }
 
 export async function parseFitBuffer(buffer, fileName) {
-  const { session: s, activity, records } = await parseFitData(buffer)
+  const fitData = await parseFitData(buffer)
+  const { session: s, activity, records } = fitData
   const route = []
   const timestamps = []
   const hrs = []
@@ -384,6 +928,9 @@ export async function parseFitBuffer(buffer, fileName) {
     ? formatUtcWallClock(fitLocalTimestamp)
     : formatLocalIso(s.start_time || new Date())
   const distanceKm = (s.total_distance || 0) / 1000
+  const native = buildNativeFitSplits(fitData)
+  const splits =
+    native.splits.length > 0 ? native.splits : buildSplits(route, timestamps, hrs, elevs, distanceKm)
   return {
     id: `fit-${path.basename(fileName)}`,
     date,
@@ -400,7 +947,8 @@ export async function parseFitBuffer(buffer, fileName) {
     elevationGainM: s.total_ascent || 0,
     calories: s.total_calories || 0,
     route,
-    splits: buildSplits(route, timestamps, hrs, elevs),
+    splits,
+    ...(native.laps.length > 0 ? { laps: native.laps } : {}),
     note: '',
   }
 }

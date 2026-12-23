@@ -311,7 +311,9 @@ function buildPaceSplits(
   kind: RealCorridor['kind'],
   rand: () => number
 ): number[] {
-  const count = Math.max(3, Math.min(30, Math.round(distanceKm)));
+  const fullKm = Math.max(1, Math.min(50, Math.floor(distanceKm + 1e-9)));
+  const remKm = Math.round((distanceKm - fullKm) * 100) / 100;
+  const count = remKm >= 0.05 ? fullKm + 1 : fullKm;
   const splits: number[] = [];
   for (let i = 0; i < count; i++) {
     const t = i / Math.max(1, count - 1);
@@ -325,17 +327,25 @@ function buildPaceSplits(
 }
 
 function buildDetailedSplits(
+  distanceKm: number,
   paceSplits: number[],
   avgPaceSec: number,
   avgHr: number,
   maxHr: number,
+  avgCadence: number,
   elevationGainM: number,
   rand: () => number
 ): RunSplit[] {
   const count = paceSplits.length;
   if (count === 0) return [];
 
-  const rawElev = paceSplits.map(() => 0.35 + rand() * 1.3);
+  const fullKm = Math.max(1, Math.floor(distanceKm + 1e-9));
+  const remKm = Math.round((distanceKm - fullKm) * 100) / 100;
+  const hasPartial = remKm >= 0.05 && count === fullKm + 1;
+
+  const rawElev = paceSplits.map((_, idx) =>
+    (0.35 + rand() * 1.3) * (hasPartial && idx === count - 1 ? remKm : 1)
+  );
   const rawSum = rawElev.reduce((sum, v) => sum + v, 0) || 1;
   const elevs =
     elevationGainM > 0
@@ -354,18 +364,76 @@ function buildDetailedSplits(
   }
 
   return paceSplits.map((paceSec, idx) => {
+    const isPartialLast = hasPartial && idx === count - 1;
+    const splitDistKm = isPartialLast ? remKm : 1;
+    const durationSec = Math.max(1, Math.round(paceSec * splitDistKm));
+    const exactPaceSec = splitDistKm === 1 ? durationSec : Math.round(durationSec / splitDistKm);
     const progress = count > 1 ? idx / (count - 1) : 0.5;
     const warmupAndDrift = idx === 0 ? -5 : Math.round((progress - 0.35) * 8);
-    const paceEffort = Math.round((avgPaceSec - paceSec) * 0.35);
+    const paceEffort = Math.round((avgPaceSec - exactPaceSec) * 0.35);
     const jitter = Math.round((rand() - 0.5) * 4);
     const hr = Math.max(116, Math.min(maxHr, avgHr + warmupAndDrift + paceEffort + jitter));
+    const cadence = Math.max(160, Math.round(avgCadence + paceEffort * 0.25 + (rand() - 0.5) * 3));
     return {
       km: idx + 1,
-      paceSec,
+      distanceKm: splitDistKm,
+      durationSec,
+      paceSec: exactPaceSec,
       hr,
+      cadence,
       elevM: elevs[idx],
     };
   });
+}
+
+function buildMockIntervalLaps(
+  distanceKm: number,
+  avgPaceSec: number,
+  avgHr: number,
+  maxHr: number,
+  avgCadence: number,
+  rand: () => number
+): RunSplit[] {
+  const laps: RunSplit[] = [];
+  let remaining = distanceKm;
+  const pushLap = (
+    dist: number,
+    paceDelta: number,
+    hrDelta: number,
+    cadDelta: number,
+    intensity: string
+  ) => {
+    const d = Math.round(dist * 100) / 100;
+    if (d < 0.05) return;
+    const rawPace = Math.max(200, Math.round(avgPaceSec + paceDelta + (rand() - 0.5) * 6));
+    const durationSec = Math.max(1, Math.round(rawPace * d));
+    const paceSec = Math.round(durationSec / d);
+    laps.push({
+      km: laps.length + 1,
+      distanceKm: d,
+      durationSec,
+      paceSec,
+      hr: Math.max(118, Math.min(maxHr, Math.round(avgHr + hrDelta + (rand() - 0.5) * 4))),
+      cadence: Math.max(162, Math.round(avgCadence + cadDelta)),
+      elevM: Math.round(rand() * 2),
+      intensity,
+    });
+    remaining = Math.round((remaining - d) * 100) / 100;
+  };
+
+  pushLap(Math.min(1.6, Math.max(1.0, remaining * 0.16)), 38, -18, -8, 'warmup');
+  let rep = 0;
+  while (remaining > 1.7 && rep < 8) {
+    pushLap(0.8, -26, 12, 6, 'active');
+    if (remaining > 1.1) {
+      pushLap(0.3, 62, -10, -12, 'rest');
+    }
+    rep += 1;
+  }
+  if (remaining >= 0.05) {
+    pushLap(remaining, 42, -14, -8, 'cooldown');
+  }
+  return laps;
 }
 
 function buildHrZones(
@@ -551,17 +619,24 @@ function generateYearRuns(
     ).padStart(2, '0')}:00+08:00`;
 
     const maxHr = avgHr + 15 + Math.floor(rand() * 9);
+    const cadence = 175 + Math.round((rand() - 0.35) * 10);
     const gpsPoints = sampleCorridor(corridor.waypoints, rand);
     const elevationProfile = buildElevationProfile(distanceKm, elevationGainM, rand);
     const paceSplits = buildPaceSplits(distanceKm, paceSecPerKm, corridor.kind, rand);
     const splits = buildDetailedSplits(
+      distanceKm,
       paceSplits,
       paceSecPerKm,
       avgHr,
       maxHr,
+      cadence,
       elevationGainM,
       rand
     );
+    const laps =
+      corridor.kind === 'interval'
+        ? buildMockIntervalLaps(distanceKm, paceSecPerKm, avgHr, maxHr, cadence, rand)
+        : undefined;
     const hrZones = buildHrZones(durationSec, avgHr, corridor.kind, rand);
 
     return {
@@ -577,14 +652,16 @@ function generateYearRuns(
       avgHr,
       maxHr,
       elevationGainM,
-      cadence: 175 + Math.round((rand() - 0.35) * 10),
+      cadence,
       vo2Max: year === 2026 ? 55 + Math.floor((idx / Math.max(1, chosen.length)) * 3) : 54,
       calories: Math.round(distanceKm * 63),
+      runType: corridor.kind,
       location: corridor.location,
       gpsPoints,
       elevationProfile,
       paceSplits,
       splits,
+      ...(laps && laps.length > 0 ? { laps } : {}),
       hrZones,
       storyNote: note,
       weather: weathers[Math.floor(rand() * weathers.length)],

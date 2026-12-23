@@ -59,7 +59,7 @@ function parseGpx(content, fileName) {
     elevationGainM: elevGain,
     calories: Math.round(distanceKm * 65),
     route,
-    splits: buildSplits(route, timestamps, hrs, elevs),
+    splits: buildSplits(route, timestamps, hrs, elevs, distanceKm),
     note: '',
   }
 }
