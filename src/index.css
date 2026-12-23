@@ -214,6 +214,15 @@
 }
 
 /* Leaflet map refinements — ultra-clean architectural light/dark cartography */
+/* Sub-pixel bleed + normal blending: Leaflet's own `mix-blend-mode: plus-lighter`
+   workaround adds overlapping tile edge pixels into pure-white seams on fractional-DPR
+   phones (2.625/2.75x). 1px overlap with normal blending keeps tiles seamless. */
+.leaflet-tile {
+  width: 257px !important;
+  height: 257px !important;
+  mix-blend-mode: normal !important;
+}
+
 .leaflet-container {
   background: var(--map-bg) !important;
   font-family: "DINish", "OPPO Sans 4.0", sans-serif !important;
