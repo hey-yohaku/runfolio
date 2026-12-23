@@ -12,6 +12,33 @@ interface HeroPlateProps {
   stats: SeasonStats;
 }
 
+const HERO_IMG_LIGHT_CLASS =
+  'hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] hero-photo-film select-none';
+const HERO_IMG_DARK_CLASS =
+  'hero-img-dark absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] select-none';
+
+function HeroPortraitBlurLayer({ className }: { className: string }) {
+  return (
+    <div className={`hero-progressive-layer ${className}`}>
+      <div className="absolute -inset-6" style={{ backgroundColor: 'var(--poster-bg)' }} />
+      <img
+        src="/images/hero-runner.jpg?v=3"
+        alt=""
+        decoding="async"
+        draggable={false}
+        className={HERO_IMG_LIGHT_CLASS}
+      />
+      <img
+        src="/images/hero-runner-dark.jpg?v=1"
+        alt=""
+        decoding="async"
+        draggable={false}
+        className={HERO_IMG_DARK_CLASS}
+      />
+    </div>
+  );
+}
+
 export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlete, isLoading, stats }: HeroPlateProps) {
   return (
           <div
@@ -23,7 +50,7 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
             }}
             className="order-1 col-span-2 sm:order-1 sm:col-span-1 sm:row-span-2 max-sm:aspect-[4/4.35] sm:max-[1100px]:min-h-[390px] min-[1100px]:absolute min-[1100px]:left-[308px] min-[1100px]:top-[14px] min-[1100px]:w-[284px] min-[1100px]:h-[380px] rounded-[4px] border p-2.5 flex flex-col"
           >
-            {/* Full-bleed inner poster frame: isolated backdrop root prevents scaled-ancestor blur bleed */}
+            {/* Full-bleed inner poster frame: direct masked optical blur avoids Chromium scaled-ancestor backdrop-filter ghosting */}
             <div
               className="hero-print-frame relative isolate flex-1 w-full rounded-[3px] overflow-hidden flex flex-col justify-between"
               style={{ backgroundColor: 'var(--poster-bg)' }}
@@ -34,7 +61,7 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
                 fetchPriority="high"
                 decoding="async"
                 draggable={false}
-                className="hero-img-light absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] hero-photo-film select-none"
+                className={HERO_IMG_LIGHT_CLASS}
               />
               <img
                 src="/images/hero-runner-dark.jpg?v=1"
@@ -42,14 +69,13 @@ export const HeroPlate = memo(function HeroPlate({ plateRef, isAnimating, athlet
                 aria-hidden="true"
                 decoding="async"
                 draggable={false}
-                className="hero-img-dark absolute inset-0 w-full h-full object-cover object-[50%_20%] -translate-y-3.5 scale-[1.12] select-none"
+                className={HERO_IMG_DARK_CLASS}
               />
 
-              {/* Streamlined 3-layer Progressive Blur for silky transition with lower mobile GPU cost */}
+              {/* 2-stage optical Progressive Blur using pre-cached portrait layers (zero scaled backdrop-filter bleed) */}
               <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
-                <div className="hero-progressive-layer hero-pblur-1" />
-                <div className="hero-progressive-layer hero-pblur-2" />
-                <div className="hero-progressive-layer hero-pblur-3" />
+                <HeroPortraitBlurLayer className="hero-pblur-1" />
+                <HeroPortraitBlurLayer className="hero-pblur-2" />
                 {/* Theme-aware luminous/obsidian bottom mist ensuring crisp contrast */}
                 <div
                   className="absolute inset-x-0 bottom-0 h-[44%]"

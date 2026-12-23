@@ -382,7 +382,7 @@
   opacity: 1;
 }
 
-/* Streamlined 3-layer optical Progressive Blur (渐进式背景模糊 · 降低移动端 GPU 合成层数) */
+/* 2-stage optical Progressive Blur using direct filter + mask (immune to Chromium scaled-ancestor backdrop-filter bleed) */
 .hero-progressive-layer {
   position: absolute;
   inset: 0;
@@ -390,21 +390,15 @@
 }
 
 .hero-pblur-1 {
-  backdrop-filter: blur(2.5px);
+  filter: blur(4px);
   mask-image: linear-gradient(to bottom, transparent 48%, black 66%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 48%, black 66%);
 }
 
 .hero-pblur-2 {
-  backdrop-filter: blur(9px);
-  mask-image: linear-gradient(to bottom, transparent 60%, black 78%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 60%, black 78%);
-}
-
-.hero-pblur-3 {
-  backdrop-filter: blur(20px);
-  mask-image: linear-gradient(to bottom, transparent 72%, black 92%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 72%, black 92%);
+  filter: blur(15px);
+  mask-image: linear-gradient(to bottom, transparent 60%, black 84%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 60%, black 84%);
 }
 
 /* Plate 7 Left Map: Single lightweight Left-to-Right Progressive Blur strip (56% width)
