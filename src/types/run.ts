@@ -21,6 +21,19 @@ export interface RunSplit {
   intensity?: SplitIntensity;
 }
 
+export interface RunTelemetrySeries {
+  /** Cumulative distance in km (2 decimals) */
+  d: number[];
+  /** Elapsed timer time in seconds (integer) */
+  t?: number[];
+  /** Smoothed pace in sec/km (integer, 0 if stopped) */
+  p: number[];
+  /** Heart rate in bpm (integer, 0 if missing) */
+  h: number[];
+  /** Running cadence in spm (integer, 0 if missing) */
+  c: number[];
+}
+
 export interface RunTelemetryDetail {
   route: LatLngPoint[];
   /** Garmin native laps (auto 1-km laps, structured workout intervals, or manual laps) */
@@ -28,6 +41,8 @@ export interface RunTelemetryDetail {
   /** Legacy field kept optional for backward compatibility */
   laps?: RunSplit[];
   hrZones: number[];
+  /** Downsampled real FIT record time-series (≤120 points) */
+  series?: RunTelemetrySeries;
 }
 
 export interface RunActivity {
@@ -80,6 +95,8 @@ export interface RunActivity {
   laps?: RunSplit[];
   /** 5-zone heart rate reserve durations (seconds) */
   hrZones?: number[];
+  /** Downsampled real FIT record time-series (≤120 points) */
+  series?: RunTelemetrySeries;
   /** Short personal story caption */
   storyNote?: string;
   /** Weather tag if available */

@@ -1,4 +1,11 @@
-import type { LatLngPoint, RunActivity, RunSplit, RunsDataset, SplitIntensity } from '../types/run';
+import type {
+  LatLngPoint,
+  RunActivity,
+  RunSplit,
+  RunTelemetrySeries,
+  RunsDataset,
+  SplitIntensity,
+} from '../types/run';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -474,6 +481,115 @@ function buildMockIntervalLaps(
   return laps;
 }
 
+function buildMockTelemetrySeries(
+  distanceKm: number,
+  splits: RunSplit[],
+  avgPaceSec: number,
+  avgHr: number,
+  maxHr: number,
+  avgCadence: number,
+  rand: () => number
+): RunTelemetrySeries {
+  const count = 80;
+  const d: number[] = [];
+  const t: number[] = [];
+  const p: number[] = [];
+  const h: number[] = [];
+  const c: number[] = [];
+
+  const segments: {
+    startD: number;
+    endD: number;
+    startT: number;
+    durT: number;
+    paceSec: number;
+    hr: number;
+    cad: number;
+    intensity?: SplitIntensity;
+  }[] = [];
+
+  let cumD = 0;
+  let cumT = 0;
+  for (let i = 0; i < splits.length; i++) {
+    const sp = splits[i];
+    const segDist = Math.max(0, sp.distanceKm ?? 1);
+    const segDur =
+      sp.durationSec && sp.durationSec > 0
+        ? sp.durationSec
+        : Math.max(1, Math.round((sp.paceSec || avgPaceSec) * Math.max(0.05, segDist)));
+    if (segDist <= 0) {
+      cumT += segDur;
+      continue;
+    }
+    segments.push({
+      startD: cumD,
+      endD: cumD + segDist,
+      startT: cumT,
+      durT: segDur,
+      paceSec: sp.paceSec > 0 ? sp.paceSec : avgPaceSec,
+      hr: sp.hr > 0 ? sp.hr : avgHr,
+      cad: sp.cadence && sp.cadence > 0 ? sp.cadence : avgCadence,
+      intensity: sp.intensity,
+    });
+    cumD += segDist;
+    cumT += segDur;
+  }
+
+  const totalSpanD = cumD > 0 ? cumD : distanceKm;
+  let segIdx = 0;
+
+  for (let i = 0; i < count; i++) {
+    const ratio = i / (count - 1);
+    const targetDistKm = distanceKm * ratio;
+    const lookupD = Math.min(totalSpanD, ratio * totalSpanD);
+
+    while (segIdx < segments.length - 1 && lookupD > segments[segIdx].endD + 1e-6) {
+      segIdx += 1;
+    }
+    const seg = segments[segIdx];
+    const prevSeg = segIdx > 0 ? segments[segIdx - 1] : seg;
+    const segSpan = seg ? Math.max(1e-6, seg.endD - seg.startD) : 1;
+    const localFrac = seg ? Math.min(1, Math.max(0, (lookupD - seg.startD) / segSpan)) : ratio;
+
+    const elapsedSec = seg
+      ? Math.round(seg.startT + localFrac * seg.durT)
+      : Math.round(distanceKm * avgPaceSec * ratio);
+
+    const isStep =
+      seg?.intensity === 'active' || seg?.intensity === 'rest' || seg?.intensity === 'recovery';
+    const basePace = seg
+      ? isStep
+        ? seg.paceSec
+        : prevSeg.paceSec + (seg.paceSec - prevSeg.paceSec) * Math.min(1, localFrac * 1.4)
+      : avgPaceSec;
+    const wave = isStep ? (rand() - 0.5) * 5 : Math.sin(i * 0.42) * 3 + (rand() - 0.5) * 4;
+    const paceVal = Math.min(960, Math.max(135, Math.round(basePace + wave)));
+
+    let hrTarget = seg ? seg.hr : avgHr;
+    if (i < 6) {
+      const ramp = i / 6;
+      hrTarget = Math.max(106, hrTarget - Math.round((1 - ramp) * 18));
+    } else if (seg?.intensity === 'active') {
+      hrTarget = seg.hr + Math.round((localFrac - 0.45) * 9);
+    } else if (seg?.intensity === 'rest' || seg?.intensity === 'recovery') {
+      const startHr = Math.max(seg.hr + 8, prevSeg.hr);
+      hrTarget = Math.round(startHr - (startHr - seg.hr) * Math.min(1, localFrac * 1.15));
+    }
+    const hrVal = Math.min(maxHr, Math.max(100, Math.round(hrTarget + (rand() - 0.5) * 3)));
+
+    const baseCad = seg ? seg.cad : avgCadence;
+    const cadVal = Math.max(148, Math.round(baseCad + (rand() - 0.5) * 3));
+
+    d.push(Math.round(targetDistKm * 100) / 100);
+    t.push(Math.max(0, elapsedSec));
+    p.push(paceVal);
+    h.push(hrVal);
+    c.push(cadVal);
+  }
+
+  return { d, t, p, h, c };
+}
+
 function buildHrZones(
   durationSec: number,
   avgHr: number,
@@ -684,6 +800,15 @@ function generateYearRuns(
           );
     const paceSplits = splits.filter((s) => s.paceSec > 0).map((s) => s.paceSec);
     const hrZones = buildHrZones(durationSec, avgHr, corridor.kind, rand);
+    const series = buildMockTelemetrySeries(
+      distanceKm,
+      splits,
+      paceSecPerKm,
+      avgHr,
+      maxHr,
+      cadence,
+      rand
+    );
 
     return {
       id: `${year}-${String(idx + 1).padStart(3, '0')}`,
@@ -708,6 +833,7 @@ function generateYearRuns(
       paceSplits,
       splits,
       hrZones,
+      series,
       storyNote: note,
       weather: weathers[Math.floor(rand() * weathers.length)],
       device: 'Garmin Forerunner 965',
