@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       backfill_splits:
-        description: 并发回填已有活动的 Garmin 原生计圈分段（--backfill-splits）
+        description: 并发回填已有活动的 Garmin 原生计圈分段与 FIT 采样曲线（--backfill-splits）
         type: boolean
         default: false
 
@@ -63,7 +63,7 @@ jobs:
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             args="--force"
           elif [ "${{ github.event.inputs.backfill_splits }}" = "true" ]; then
-            args="--backfill-splits --concurrency 6"
+            args="--backfill-splits --concurrency 8"
           fi
           npm run sync:garmin -- $args
           code=$?
