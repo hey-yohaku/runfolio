@@ -428,6 +428,59 @@
   border-radius: 3px;
 }
 
+/* Activity detail drawer & mobile bottom sheet (interruptible composite transitions) */
+.activity-drawer-backdrop {
+  background-color: var(--scrim);
+  backdrop-filter: blur(3px);
+  opacity: 1;
+  transition: opacity 220ms var(--ease-out);
+}
+
+.activity-drawer-backdrop[data-state="closing"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.activity-drawer-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 260ms var(--ease-out);
+  will-change: transform;
+}
+
+.activity-drawer-panel[data-state="closing"] {
+  pointer-events: none;
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (max-width: 639.98px) {
+  .activity-drawer-panel[data-state="closing"] {
+    transform: translate3d(0, 100%, 0);
+  }
+  @starting-style {
+    .activity-drawer-panel[data-state="open"] {
+      transform: translate3d(0, 100%, 0);
+    }
+  }
+}
+
+@media (min-width: 640px) {
+  .activity-drawer-panel[data-state="closing"] {
+    transform: translate3d(100%, 0, 0);
+  }
+  @starting-style {
+    .activity-drawer-panel[data-state="open"] {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+}
+
+@starting-style {
+  .activity-drawer-backdrop[data-state="open"] {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .motion-wave-odd,
   .motion-wave-even {
@@ -447,10 +500,28 @@
     transition: opacity 140ms ease;
     transform: none;
   }
+  .activity-drawer-backdrop,
+  .activity-drawer-backdrop[data-state="closing"] {
+    transition: opacity 150ms ease;
+  }
+  .activity-drawer-panel {
+    opacity: 1;
+    transform: none !important;
+    transition: opacity 150ms ease;
+  }
+  .activity-drawer-panel[data-state="closing"] {
+    opacity: 0;
+    transform: none !important;
+    transition: opacity 150ms ease;
+  }
   @starting-style {
     .popover-menu {
       opacity: 0;
       transform: none;
+    }
+    .activity-drawer-panel[data-state="open"] {
+      opacity: 0;
+      transform: none !important;
     }
   }
   html {

@@ -1,0 +1,1348 @@
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
+  Calendar,
+  Flame,
+  Footprints,
+  Gauge,
+  Heart,
+  Mountain,
+  Route,
+  Timer,
+  X,
+} from 'lucide-react';
+import type {
+  RunActivity,
+  RunSplit,
+  RunTelemetryDetail,
+  ThemeMode,
+} from '../types/run';
+import {
+  RUN_TYPE_LABEL_ZH,
+  formatDistance,
+  formatDurationClock,
+  formatPace,
+  formatTimeOfDay,
+  formatWeekdayZh,
+} from '../utils/format';
+
+const LazyRealStreetMap = lazy(() =>
+  import('./RealStreetMap').then((m) => ({ default: m.RealStreetMap }))
+);
+
+export interface ActivityDetailDrawerProps {
+  run: RunActivity | null;
+  telemetry?: RunTelemetryDetail | null;
+  isTelemetryLoading?: boolean;
+  theme: ThemeMode;
+  onClose: () => void;
+}
+
+const EMPTY_RUNS: RunActivity[] = [];
+const EXIT_DURATION_MS = 200;
+const REDUCED_EXIT_DURATION_MS = 150;
+
+const HR_ZONE_META = [
+  { name: 'Z1', desc: '恢复', color: 'var(--ink-muted)' },
+  { name: 'Z2', desc: '有氧', color: 'rgba(var(--iris-rgb), 0.42)' },
+  { name: 'Z3', desc: '节奏', color: 'rgba(var(--iris-rgb), 0.72)' },
+  { name: 'Z4', desc: '阈值', color: 'var(--iris)' },
+  { name: 'Z5', desc: '无氧', color: 'var(--danger)' },
+] as const;
+
+function inferRunTypeBadge(run: RunActivity): { label: string; dotColor: string } {
+  if (run.runType && RUN_TYPE_LABEL_ZH[run.runType]) {
+    const label = RUN_TYPE_LABEL_ZH[run.runType];
+    const dotColor =
+      run.runType === 'race'
+        ? 'var(--danger)'
+        : run.runType === 'interval' || run.runType === 'tempo'
+          ? 'var(--iris)'
+          : run.runType === 'long' || run.runType === 'trail'
+            ? 'var(--iris-dim)'
+            : 'var(--ink-muted)';
+    return { label, dotColor };
+  }
+  if (run.distanceKm >= 41.5) return { label: '全马', dotColor: 'var(--danger)' };
+  if (run.distanceKm >= 20.8 && run.distanceKm <= 22.5) {
+    return { label: '半马', dotColor: 'var(--iris)' };
+  }
+  if (run.distanceKm >= 16) return { label: '长距离', dotColor: 'var(--iris-dim)' };
+  if (run.paceSecPerKm <= 268) return { label: '间歇跑', dotColor: 'var(--iris)' };
+  if (run.paceSecPerKm <= 284) return { label: '节奏跑', dotColor: 'var(--iris)' };
+  return { label: '轻松跑', dotColor: 'var(--ink-muted)' };
+}
+
+function formatRunPlace(run: RunActivity): string {
+  const city = run.city?.trim() || '';
+  const loc = run.location?.trim() || '';
+  if (city && loc && loc !== city && loc !== `${city}市`) {
+    return `${city} · ${loc}`;
+  }
+  return loc || city;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Fritsch-Carlson monotone cubic Hermite spline (zero overshoot on interval HR spikes).
+ */
+function buildMonotoneCubicPath(pts: readonly [number, number][]): string {
+  const n = pts.length;
+  if (n === 0) return '';
+  if (n === 1) return `M ${round2(pts[0][0])} ${round2(pts[0][1])}`;
+  if (n === 2) {
+    return `M ${round2(pts[0][0])} ${round2(pts[0][1])} L ${round2(pts[1][0])} ${round2(pts[1][1])}`;
+  }
+
+  const dx = new Array<number>(n - 1);
+  const m = new Array<number>(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const span = pts[i + 1][0] - pts[i][0];
+    dx[i] = span > 0 ? span : 0.0001;
+    m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i];
+  }
+
+  const t = new Array<number>(n);
+  t[0] = m[0];
+  t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      t[i] = 0;
+    } else {
+      const w1 = 2 * dx[i] + dx[i - 1];
+      const w2 = dx[i] + 2 * dx[i - 1];
+      t[i] = (w1 + w2) / (w1 / m[i - 1] + w2 / m[i]);
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      t[i] = 0;
+      t[i + 1] = 0;
+      continue;
+    }
+    const alpha = t[i] / m[i];
+    const beta = t[i + 1] / m[i];
+    const mag = Math.hypot(alpha, beta);
+    if (mag > 3) {
+      const scale = 3 / mag;
+      t[i] = scale * alpha * m[i];
+      t[i + 1] = scale * beta * m[i];
+    }
+  }
+
+  let d = `M ${round2(pts[0][0])} ${round2(pts[0][1])}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    const cp1x = round2(pts[i][0] + h);
+    const cp1y = round2(pts[i][1] + t[i] * h);
+    const cp2x = round2(pts[i + 1][0] - h);
+    const cp2y = round2(pts[i + 1][1] - t[i + 1] * h);
+    const ex = round2(pts[i + 1][0]);
+    const ey = round2(pts[i + 1][1]);
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${ex} ${ey}`;
+  }
+  return d;
+}
+
+function buildXAxisTickIndices(splits: readonly RunSplit[], plotW: number): number[] {
+  const n = splits.length;
+  if (n <= 1) return n === 1 ? [0] : [];
+  const minGapPx = 38;
+  const maxIntervals = Math.max(2, Math.floor(plotW / minGapPx));
+  const rawStep = Math.ceil((n - 1) / maxIntervals);
+  const niceSteps = [1, 2, 5, 10, 15, 20];
+  const step = niceSteps.find((s) => s >= rawStep) ?? rawStep;
+
+  const indices: number[] = [0];
+  for (let i = 1; i < n - 1; i++) {
+    const km = splits[i].km;
+    const matchesStep = step === 1 ? true : km % step === 0;
+    if (!matchesStep) continue;
+    const xCur = (i / (n - 1)) * plotW;
+    const xPrev = (indices[indices.length - 1] / (n - 1)) * plotW;
+    if (xCur - xPrev >= minGapPx * 0.85 && plotW - xCur >= minGapPx * 0.85) {
+      indices.push(i);
+    }
+  }
+  indices.push(n - 1);
+  return indices;
+}
+
+interface HrElevationChartProps {
+  splits: readonly RunSplit[];
+}
+
+const HrElevationChart = memo(function HrElevationChart({
+  splits,
+}: HrElevationChartProps) {
+  const rawId = useId();
+  const hrGradId = useMemo(() => `hr-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`, [rawId]);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [chartW, setChartW] = useState<number>(468);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setActiveIdx(null);
+  }, [splits]);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const sync = () => {
+      const w = Math.round(el.clientWidth);
+      if (w >= 180) {
+        setChartW((prev) => (prev === w ? prev : w));
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const chartH = 150;
+  const padTop = 8;
+  const padRight = 6;
+  const padBottom = 20;
+
+  const {
+    hasHr,
+    hrMin,
+    hrMax,
+    hrTicks,
+    elevTop,
+    padLeft,
+    plotW,
+    plotH,
+    plotBottom,
+    elevLinePath,
+    elevAreaPath,
+    hrSegments,
+    singleHrDots,
+    xTickIndices,
+    pointCoords,
+  } = useMemo(() => {
+    const n = splits.length;
+    const validHrs: number[] = [];
+    let maxElev = 0;
+    for (let i = 0; i < n; i++) {
+      const s = splits[i];
+      if (s.hr > 0) validHrs.push(s.hr);
+      if (s.elevM > maxElev) maxElev = s.elevM;
+    }
+
+    const hasValidHr = validHrs.length > 0;
+    const minH = hasValidHr ? Math.max(0, Math.min(...validHrs) - 8) : 100;
+    const maxH = hasValidHr ? Math.max(...validHrs) + 8 : 180;
+    const midH = Math.round((minH + maxH) / 2);
+    const eTop = Math.max(5, Math.ceil(maxElev * 1.18));
+
+    const left = hasValidHr ? 32 : 28;
+    const pW = Math.max(1, chartW - left - padRight);
+    const pH = Math.max(1, chartH - padTop - padBottom);
+    const pBottom = padTop + pH;
+
+    const hrSpan = Math.max(1, maxH - minH);
+    const toX = (i: number) => left + (i / Math.max(1, n - 1)) * pW;
+    const toHrY = (hr: number) => padTop + (1 - (hr - minH) / hrSpan) * pH;
+    const toElevY = (elev: number) =>
+      padTop + (1 - Math.max(0, elev) / eTop) * pH;
+
+    const elevPts: [number, number][] = new Array(n);
+    const coords: { x: number; hrY: number | null; elevY: number }[] = new Array(n);
+    const segments: { line: string; area: string }[] = [];
+    const soloDots: [number, number][] = [];
+    let currentHrRun: [number, number][] = [];
+
+    const flushHrRun = () => {
+      if (currentHrRun.length >= 2) {
+        const line = buildMonotoneCubicPath(currentHrRun);
+        const firstX = round2(currentHrRun[0][0]);
+        const lastX = round2(currentHrRun[currentHrRun.length - 1][0]);
+        const bY = round2(pBottom);
+        segments.push({
+          line,
+          area: `${line} L ${lastX} ${bY} L ${firstX} ${bY} Z`,
+        });
+      } else if (currentHrRun.length === 1) {
+        soloDots.push(currentHrRun[0]);
+      }
+      currentHrRun = [];
+    };
+
+    for (let i = 0; i < n; i++) {
+      const x = toX(i);
+      const ey = toElevY(splits[i].elevM);
+      elevPts[i] = [x, ey];
+      if (splits[i].hr > 0) {
+        const hy = toHrY(splits[i].hr);
+        coords[i] = { x, hrY: hy, elevY: ey };
+        currentHrRun.push([x, hy]);
+      } else {
+        coords[i] = { x, hrY: null, elevY: ey };
+        flushHrRun();
+      }
+    }
+    flushHrRun();
+
+    const eLine = buildMonotoneCubicPath(elevPts);
+    const eArea =
+      elevPts.length >= 2
+        ? `${eLine} L ${round2(elevPts[elevPts.length - 1][0])} ${round2(pBottom)} L ${round2(elevPts[0][0])} ${round2(pBottom)} Z`
+        : '';
+
+    const ticks = hasValidHr
+      ? [
+          { y: toHrY(maxH), label: `${Math.round(maxH)}` },
+          { y: toHrY(midH), label: `${midH}` },
+          { y: toHrY(minH), label: `${Math.round(minH)}` },
+        ]
+      : [
+          { y: toElevY(eTop), label: `${eTop}m` },
+          { y: toElevY(Math.round(eTop / 2)), label: `${Math.round(eTop / 2)}m` },
+          { y: toElevY(0), label: '0m' },
+        ];
+
+    return {
+      hasHr: hasValidHr,
+      hrMin: minH,
+      hrMax: maxH,
+      hrTicks: ticks,
+      elevTop: eTop,
+      padLeft: left,
+      plotW: pW,
+      plotH: pH,
+      plotBottom: pBottom,
+      elevLinePath: eLine,
+      elevAreaPath: eArea,
+      hrSegments: segments,
+      singleHrDots: soloDots,
+      xTickIndices: buildXAxisTickIndices(splits, pW),
+      pointCoords: coords,
+    };
+  }, [splits, chartW]);
+
+  const updatePointerIndex = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const n = splits.length;
+      if (n < 2) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const relX = ((e.clientX - rect.left) / rect.width) * chartW;
+      const ratio = (relX - padLeft) / plotW;
+      const clamped = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))));
+      setActiveIdx((prev) => (prev === clamped ? prev : clamped));
+    },
+    [splits.length, chartW, padLeft, plotW]
+  );
+
+  const handlePointerLeave = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') {
+      setActiveIdx(null);
+    }
+  }, []);
+
+  const safeIdx =
+    activeIdx !== null && activeIdx >= 0 && activeIdx < splits.length ? activeIdx : null;
+  const activeSplit = safeIdx !== null ? splits[safeIdx] : null;
+  const activeCoord = safeIdx !== null ? pointCoords[safeIdx] : null;
+  const activeRatio =
+    safeIdx !== null && splits.length > 1 ? safeIdx / (splits.length - 1) : 0.5;
+
+  // Keep domain values referenced cleanly for debugging/a11y
+  void hrMin;
+  void hrMax;
+  void elevTop;
+  void plotH;
+
+  return (
+    <div
+      className="h-[172px] w-full rounded-[4px] border p-2.5 select-none touch-pan-y"
+      style={{
+        borderColor: 'var(--line)',
+        backgroundColor: 'var(--surface)',
+      }}
+    >
+      <div
+        ref={boxRef}
+        className="relative h-full w-full"
+        onPointerDown={updatePointerIndex}
+        onPointerMove={updatePointerIndex}
+        onPointerLeave={handlePointerLeave}
+      >
+        <svg
+          viewBox={`0 0 ${chartW} ${chartH}`}
+          className="block h-full w-full overflow-visible"
+          role="img"
+          aria-label="心率与爬升剖面图"
+        >
+          <defs>
+            <linearGradient id={hrGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--iris)" stopOpacity="0.26" />
+              <stop offset="100%" stopColor="var(--iris)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {/* Horizontal dashed grid lines + Left Y-axis DINish labels */}
+          {hrTicks.map((t, idx) => (
+            <g key={idx}>
+              <line
+                x1={padLeft}
+                y1={round2(t.y)}
+                x2={chartW - padRight}
+                y2={round2(t.y)}
+                stroke="var(--line)"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+              />
+              <text
+                x={padLeft - 6}
+                y={round2(t.y + 3.5)}
+                textAnchor="end"
+                fontFamily="DINish, sans-serif"
+                fontSize="11"
+                fill="var(--ink-muted)"
+              >
+                {t.label}
+              </text>
+            </g>
+          ))}
+
+          {/* Elevation area + stroke */}
+          {elevAreaPath && (
+            <path d={elevAreaPath} fill="var(--surface-subtle)" fillOpacity="0.88" />
+          )}
+          {elevLinePath && (
+            <path
+              d={elevLinePath}
+              fill="none"
+              stroke="var(--ink-muted)"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.78"
+            />
+          )}
+
+          {/* Heart Rate area + smooth monotone cubic spline */}
+          {hasHr &&
+            hrSegments.map((seg, idx) => (
+              <g key={idx}>
+                <path d={seg.area} fill={`url(#${hrGradId})`} />
+                <path
+                  d={seg.line}
+                  fill="none"
+                  stroke="var(--iris)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
+
+          {singleHrDots.map((pt, idx) => (
+            <circle
+              key={idx}
+              cx={round2(pt[0])}
+              cy={round2(pt[1])}
+              r="3"
+              fill="var(--iris)"
+            />
+          ))}
+
+          {/* Bottom X-axis smart-stepped split ticks */}
+          {xTickIndices.map((splitIdx, pos) => {
+            const x = round2(pointCoords[splitIdx].x);
+            const anchor =
+              pos === 0
+                ? 'start'
+                : pos === xTickIndices.length - 1
+                  ? 'end'
+                  : 'middle';
+            return (
+              <text
+                key={splitIdx}
+                x={x}
+                y={chartH - 3}
+                textAnchor={anchor}
+                fontFamily="DINish, sans-serif"
+                fontSize="11"
+                fill="var(--ink-muted)"
+              >
+                {splits[splitIdx].km}K
+              </text>
+            );
+          })}
+
+          {/* Interactive scrub cursor + active dot */}
+          {activeCoord && activeSplit && (
+            <g pointerEvents="none">
+              <line
+                x1={round2(activeCoord.x)}
+                y1={padTop}
+                x2={round2(activeCoord.x)}
+                y2={round2(plotBottom)}
+                stroke="var(--line-strong)"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+              />
+              {activeCoord.hrY !== null ? (
+                <>
+                  <circle
+                    cx={round2(activeCoord.x)}
+                    cy={round2(activeCoord.hrY)}
+                    r="5.5"
+                    fill="var(--iris)"
+                    opacity="0.2"
+                  />
+                  <circle
+                    cx={round2(activeCoord.x)}
+                    cy={round2(activeCoord.hrY)}
+                    r="3.5"
+                    fill="var(--iris)"
+                    stroke="var(--surface)"
+                    strokeWidth="1.5"
+                  />
+                </>
+              ) : (
+                <circle
+                  cx={round2(activeCoord.x)}
+                  cy={round2(activeCoord.elevY)}
+                  r="3.2"
+                  fill="var(--ink-muted)"
+                  stroke="var(--surface)"
+                  strokeWidth="1.5"
+                />
+              )}
+            </g>
+          )}
+        </svg>
+
+        {/* Clamped floating tooltip card */}
+        {activeCoord && activeSplit && (
+          <div
+            className="pointer-events-none absolute top-0.5 z-10 rounded-[4px] border px-2.5 py-1.5 text-[11px] whitespace-nowrap"
+            style={{
+              left: `${(activeCoord.x / chartW) * 100}%`,
+              transform:
+                activeRatio < 0.28
+                  ? 'translateX(6px)'
+                  : activeRatio > 0.72
+                    ? 'translateX(calc(-100% - 6px))'
+                    : 'translateX(-50%)',
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line-strong)',
+              boxShadow: 'var(--plate-shadow)',
+              color: 'var(--ink)',
+            }}
+          >
+            <div className="font-din font-bold leading-none">{activeSplit.km}K</div>
+            <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--iris)' }}>
+              心率{' '}
+              <span className="font-din font-semibold">
+                {activeSplit.hr > 0 ? `${activeSplit.hr} bpm` : '--'}
+              </span>
+            </div>
+            <div
+              className="mt-1 font-cjk leading-none"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              爬升{' '}
+              <span className="font-din font-medium">
+                +{Math.max(0, activeSplit.elevM)} m
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export function ActivityDetailDrawer({
+  run,
+  telemetry,
+  isTelemetryLoading = false,
+  theme,
+  onClose,
+}: ActivityDetailDrawerProps) {
+  const [latchedRun, setLatchedRun] = useState<RunActivity | null>(run);
+  const [latchedTelemetry, setLatchedTelemetry] = useState<
+    RunTelemetryDetail | null | undefined
+  >(telemetry);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const isOpen = Boolean(run);
+  const hasLatchedRun = latchedRun !== null;
+
+  useEffect(() => {
+    if (run) {
+      setLatchedRun(run);
+      setLatchedTelemetry(telemetry);
+    }
+  }, [run, telemetry]);
+
+  useEffect(() => {
+    if (isOpen || !hasLatchedRun) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    const timer = window.setTimeout(
+      () => {
+        setLatchedRun(null);
+        setLatchedTelemetry(null);
+      },
+      prefersReduced ? REDUCED_EXIT_DURATION_MS : EXIT_DURATION_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [isOpen, hasLatchedRun]);
+
+  // Key focus-trap, Escape listener, and scrollbar-compensated scroll lock strictly on boolean isOpen
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const scrollbarW = Math.max(
+      0,
+      window.innerWidth - document.documentElement.clientWidth
+    );
+    const body = document.body;
+    const header = document.querySelector<HTMLElement>('header');
+
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPaddingRight = body.style.paddingRight;
+    const prevHeaderPaddingRight = header ? header.style.paddingRight : '';
+
+    if (scrollbarW > 0) {
+      const baseBodyPad =
+        parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${baseBodyPad + scrollbarW}px`;
+      if (header) {
+        const baseHeaderPad =
+          parseFloat(window.getComputedStyle(header).paddingRight) || 0;
+        header.style.paddingRight = `${baseHeaderPad + scrollbarW}px`;
+      }
+    }
+    body.style.overflow = 'hidden';
+
+    closeBtnRef.current?.focus({ preventScroll: true });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const nodes = panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        const focusable = Array.from(nodes).filter(
+          (el) => el.tabIndex >= 0 && el.getClientRects().length > 0
+        );
+        if (focusable.length === 0) {
+          e.preventDefault();
+          panel.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || active === panel || !panel.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      body.style.overflow = prevBodyOverflow;
+      body.style.paddingRight = prevBodyPaddingRight;
+      if (header) {
+        header.style.paddingRight = prevHeaderPaddingRight;
+      }
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
+
+  const activeRun = run ?? latchedRun;
+  const activeTelemetry = run ? telemetry : latchedTelemetry;
+  const isEffectiveLoading = Boolean(run && isTelemetryLoading);
+
+  useEffect(() => {
+    if (activeRun?.id && scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [activeRun?.id]);
+
+  const handleRequestClose = useCallback(() => {
+    if (!isOpen) return;
+    onCloseRef.current();
+  }, [isOpen]);
+
+  const route = useMemo(() => {
+    if (!activeRun) return [];
+    if (activeTelemetry?.route && activeTelemetry.route.length >= 2) {
+      return activeTelemetry.route;
+    }
+    return activeRun.gpsPoints ?? [];
+  }, [activeRun, activeTelemetry]);
+
+  const hydratedRun = useMemo(() => {
+    if (!activeRun) return null;
+    if (route === activeRun.gpsPoints) return activeRun;
+    return { ...activeRun, gpsPoints: route };
+  }, [activeRun, route]);
+
+  const splits = useMemo<RunSplit[]>(() => {
+    if (!activeRun) return [];
+    if (activeTelemetry?.splits?.length) return activeTelemetry.splits;
+    if (activeRun.splits?.length) return activeRun.splits;
+    return (activeRun.paceSplits ?? []).map((p, i) => ({
+      km: i + 1,
+      paceSec: p,
+      hr: 0,
+      elevM: 0,
+    }));
+  }, [activeRun, activeTelemetry]);
+
+  const { fastest, slowest } = useMemo(() => {
+    let min = Infinity;
+    let max = 0;
+    for (let i = 0; i < splits.length; i++) {
+      const p = splits[i].paceSec;
+      if (Number.isFinite(p) && p > 0) {
+        if (p < min) min = p;
+        if (p > max) max = p;
+      }
+    }
+    if (min === Infinity) return { fastest: 0, slowest: 0 };
+    return { fastest: min, slowest: max };
+  }, [splits]);
+
+  const hrZones = useMemo<number[]>(() => {
+    if (!activeRun) return [];
+    if (activeTelemetry?.hrZones?.length) return activeTelemetry.hrZones;
+    return activeRun.hrZones ?? [];
+  }, [activeRun, activeTelemetry]);
+
+  const hrZoneTotal = useMemo(() => {
+    let total = 0;
+    for (let i = 0; i < hrZones.length; i++) {
+      const v = hrZones[i];
+      if (Number.isFinite(v) && v > 0) total += v;
+    }
+    return total;
+  }, [hrZones]);
+
+  const showProfileChart = useMemo(
+    () => splits.length >= 2 && splits.some((s) => s.hr > 0 || s.elevM > 0),
+    [splits]
+  );
+
+  if (!activeRun) return null;
+
+  const badge = inferRunTypeBadge(activeRun);
+  const place = formatRunPlace(activeRun);
+  const dateDot = (activeRun.date || '').replace(/-/g, '.');
+  const weekday = formatWeekdayZh(activeRun.date || '');
+  const timeOfDay = formatTimeOfDay(activeRun.startedAt || '');
+
+  const hasAvgHr =
+    typeof activeRun.avgHr === 'number' &&
+    Number.isFinite(activeRun.avgHr) &&
+    activeRun.avgHr > 0;
+  const hasMaxHr =
+    typeof activeRun.maxHr === 'number' &&
+    Number.isFinite(activeRun.maxHr) &&
+    activeRun.maxHr > 0;
+  const hasCadence =
+    typeof activeRun.cadence === 'number' &&
+    Number.isFinite(activeRun.cadence) &&
+    activeRun.cadence > 0;
+  const hasElev =
+    typeof activeRun.elevationGainM === 'number' &&
+    Number.isFinite(activeRun.elevationGainM);
+  const hasCalories =
+    typeof activeRun.calories === 'number' &&
+    Number.isFinite(activeRun.calories) &&
+    activeRun.calories > 0;
+
+  const stats = [
+    {
+      icon: Route,
+      label: '距离',
+      value: formatDistance(activeRun.distanceKm, 2),
+      unit: 'km',
+    },
+    {
+      icon: Timer,
+      label: '用时',
+      value: formatDurationClock(activeRun.durationSec),
+      unit: '',
+    },
+    {
+      icon: Gauge,
+      label: '平均配速',
+      value: formatPace(activeRun.paceSecPerKm),
+      unit: '/km',
+    },
+    {
+      icon: Heart,
+      label: '心率',
+      value: hasAvgHr ? `${Math.round(activeRun.avgHr!)}` : '--',
+      unit: hasAvgHr
+        ? hasMaxHr
+          ? `max ${Math.round(activeRun.maxHr!)}`
+          : 'bpm'
+        : '',
+    },
+    {
+      icon: Footprints,
+      label: '平均步频',
+      value: hasCadence ? `${Math.round(activeRun.cadence!)}` : '--',
+      unit: hasCadence ? 'spm' : '',
+    },
+    {
+      icon: Mountain,
+      label: '累计爬升',
+      value: hasElev ? `${Math.round(activeRun.elevationGainM!)}` : '--',
+      unit: hasElev ? 'm' : '',
+    },
+    {
+      icon: Flame,
+      label: '消耗',
+      value: hasCalories
+        ? `${Math.round(activeRun.calories!).toLocaleString('en-US')}`
+        : '--',
+      unit: hasCalories ? 'kcal' : '',
+    },
+    {
+      icon: Calendar,
+      label: '出发时间',
+      value: timeOfDay || '--',
+      unit: weekday,
+    },
+  ];
+
+  const hasAnyHrEvidence = hasAvgHr || splits.some((s) => s.hr > 0);
+  const canRenderClientMap = typeof window !== 'undefined';
+  const drawerState = isOpen ? 'open' : 'closing';
+  const paceSpan = slowest - fastest;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex max-sm:items-end sm:justify-end"
+      aria-hidden={!isOpen || undefined}
+    >
+      <div
+        data-state={drawerState}
+        className="activity-drawer-backdrop absolute inset-0"
+        onClick={handleRequestClose}
+        aria-hidden="true"
+      />
+
+      <aside
+        ref={panelRef}
+        id="activity-detail-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="activity-drawer-title"
+        tabIndex={-1}
+        data-state={drawerState}
+        style={{
+          backgroundColor: 'var(--surface)',
+          borderColor: 'var(--line)',
+        }}
+        className="activity-drawer-panel relative z-10 flex w-full max-sm:max-h-[90dvh] max-sm:mt-auto max-sm:rounded-t-[8px] max-sm:border-t sm:max-w-[560px] sm:h-full sm:border-l flex-col shadow-2xl focus:outline-none"
+      >
+        {/* Mobile sheet drag-bar indicator */}
+        <div
+          className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0"
+          aria-hidden="true"
+        >
+          <span
+            className="h-1 w-9 rounded-full"
+            style={{ backgroundColor: 'var(--line-strong)' }}
+          />
+        </div>
+
+        {/* Sticky Drawer Header */}
+        <div
+          className="flex items-start justify-between gap-3 border-b px-5 py-4 shrink-0"
+          style={{ borderColor: 'var(--line)' }}
+        >
+          <div className="min-w-0">
+            <div
+              className="flex flex-wrap items-center gap-2 text-[11px]"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              <span
+                className="inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-cjk font-semibold"
+                style={{
+                  backgroundColor: 'var(--surface-subtle)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--ink)',
+                }}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: badge.dotColor }}
+                />
+                {badge.label}
+              </span>
+              <span className="whitespace-nowrap">
+                <span className="font-din">{dateDot}</span>
+                {(weekday || timeOfDay) && (
+                  <>
+                    {' · '}
+                    {weekday && <span className="font-cjk">{weekday}</span>}
+                    {weekday && timeOfDay ? ' ' : ''}
+                    {timeOfDay && <span className="font-din">{timeOfDay}</span>}
+                  </>
+                )}
+              </span>
+            </div>
+
+            <h2
+              id="activity-drawer-title"
+              className="mt-2 truncate text-lg font-bold tracking-tight font-cjk"
+              style={{ color: 'var(--ink)' }}
+            >
+              {activeRun.title}
+            </h2>
+
+            {place && (
+              <div
+                className="mt-0.5 truncate text-[11px] font-cjk"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                {place}
+              </div>
+            )}
+          </div>
+
+          <button
+            ref={closeBtnRef}
+            type="button"
+            onClick={handleRequestClose}
+            aria-label="关闭详情"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--ink-secondary)',
+            }}
+            className="max-sm:w-11 max-sm:h-11 sm:w-9 sm:h-9 shrink-0 inline-flex items-center justify-center rounded-[4px] border cursor-pointer transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-hover)] [@media(hover:hover)_and_(pointer:fine)]:hover:text-[var(--ink)] active:scale-[0.97] motion-reduce:active:scale-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Telemetry Body */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        >
+          {/* Primary Distance Readout */}
+          <div className="flex items-baseline gap-2">
+            <span
+              className="font-din text-[44px] sm:text-5xl font-bold leading-none tracking-[-0.03em]"
+              style={{ color: 'var(--ink)' }}
+            >
+              {formatDistance(activeRun.distanceKm, 2)}
+            </span>
+            <span
+              className="font-din text-sm font-semibold tracking-[0.04em]"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              KM
+            </span>
+          </div>
+
+          {/* 8-Stat Summary Grid */}
+          <div
+            className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3.5 border-y py-3.5 sm:grid-cols-4"
+            style={{ borderColor: 'var(--line)' }}
+          >
+            {stats.map((s) => (
+              <div key={s.label} className="min-w-0">
+                <div
+                  className="flex items-center gap-1 text-[11px] font-cjk"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
+                  <s.icon className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{s.label}</span>
+                </div>
+                <div
+                  className="mt-1.5 font-din text-sm font-bold leading-none whitespace-nowrap"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  {s.value}
+                  {s.unit && (
+                    <span
+                      className="ml-1 text-[11px] font-medium font-cjk"
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
+                      {s.unit}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Interactive Street GPS Route */}
+          <section className="mt-5">
+            <h3
+              className="mb-2 text-xs font-semibold font-cjk tracking-[0.02em]"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              GPS 轨迹
+            </h3>
+            <div
+              className="relative isolate h-[216px] w-full rounded-[4px] border overflow-hidden"
+              style={{
+                borderColor: 'var(--line)',
+                backgroundColor: 'var(--surface-subtle)',
+              }}
+            >
+              {route.length >= 2 ? (
+                canRenderClientMap ? (
+                  <Suspense
+                    fallback={
+                      <div
+                        className="flex h-full w-full items-center justify-center text-xs font-cjk"
+                        style={{
+                          backgroundColor: 'var(--surface-subtle)',
+                          color: 'var(--ink-muted)',
+                        }}
+                      >
+                        正在加载…
+                      </div>
+                    }
+                  >
+                    <LazyRealStreetMap
+                      runs={EMPTY_RUNS}
+                      focusedRun={hydratedRun}
+                      theme={theme}
+                      mapStyle="streets"
+                      interactive={true}
+                      dragEnabled={true}
+                      showZoomControl={true}
+                      showAttribution={true}
+                      leftPaddingPx={28}
+                      bottomPaddingPx={28}
+                    />
+                  </Suspense>
+                ) : (
+                  <div
+                    className="flex h-full w-full items-center justify-center text-xs font-cjk"
+                    style={{
+                      backgroundColor: 'var(--surface-subtle)',
+                      color: 'var(--ink-muted)',
+                    }}
+                  >
+                    正在加载…
+                  </div>
+                )
+              ) : isEffectiveLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex h-full w-full items-center justify-center text-xs font-cjk"
+                  style={{
+                    backgroundColor: 'var(--surface-subtle)',
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  正在加载…
+                </div>
+              ) : (
+                <div
+                  className="flex h-full w-full items-center justify-center text-xs font-cjk"
+                  style={{
+                    backgroundColor: 'var(--surface-subtle)',
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  该记录没有 GPS 轨迹数据
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Per-Kilometer Splits */}
+          <section className="mt-5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3
+                className="text-xs font-semibold font-cjk tracking-[0.02em]"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                每公里分段配速
+              </h3>
+              {splits.length > 0 && fastest > 0 && (
+                <span
+                  className="text-[11px] whitespace-nowrap"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
+                  <span className="font-cjk">最快</span>{' '}
+                  <span className="font-din">{formatPace(fastest)}</span>
+                  {' · '}
+                  <span className="font-cjk">最慢</span>{' '}
+                  <span className="font-din">{formatPace(slowest)}</span>
+                </span>
+              )}
+            </div>
+
+            {splits.length === 0 ? (
+              <div
+                className="rounded-[4px] border px-4 py-5 text-center text-xs font-cjk"
+                style={{
+                  borderColor: 'var(--line)',
+                  backgroundColor: 'var(--surface-subtle)',
+                  color: 'var(--ink-muted)',
+                }}
+              >
+                {isEffectiveLoading ? '正在加载…' : '该记录暂无分段数据'}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {splits.map((s, i) => {
+                  const isFastest = fastest > 0 && s.paceSec === fastest;
+                  const norm =
+                    s.paceSec > 0 && paceSpan > 0
+                      ? (slowest - s.paceSec) / paceSpan
+                      : s.paceSec > 0
+                        ? 1
+                        : 0;
+                  const fillRatio = 0.42 + Math.max(0, Math.min(1, norm)) * 0.58;
+                  const widthPct = Math.round(fillRatio * 1000) / 10;
+
+                  return (
+                    <div key={`${s.km}-${i}`} className="flex items-center gap-2">
+                      <span
+                        className="font-din w-8 shrink-0 text-right text-[11px] font-semibold"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        {s.km}K
+                      </span>
+
+                      <div
+                        className="h-5 flex-1 overflow-hidden rounded-[3px]"
+                        style={{ backgroundColor: 'var(--surface-subtle)' }}
+                      >
+                        <div
+                          className="flex h-full items-center justify-between gap-1.5 rounded-[3px] px-2"
+                          style={{
+                            width: `${widthPct}%`,
+                            backgroundColor: isFastest
+                              ? 'var(--iris-bright)'
+                              : 'var(--iris-soft)',
+                          }}
+                        >
+                          <span
+                            className="font-din text-[10px] font-medium whitespace-nowrap"
+                            style={{
+                              color: isFastest
+                                ? 'rgba(var(--on-iris-rgb), 0.78)'
+                                : 'var(--ink-muted)',
+                            }}
+                          >
+                            {s.elevM > 0 ? `+${s.elevM}m` : ''}
+                          </span>
+                          <span
+                            className="font-din text-[11px] font-bold whitespace-nowrap"
+                            style={{
+                              color: isFastest ? 'var(--on-iris)' : 'var(--ink)',
+                            }}
+                          >
+                            {formatPace(s.paceSec)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span
+                        className="font-din w-14 shrink-0 whitespace-nowrap text-right text-[11px]"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        {s.hr > 0 ? `${s.hr} bpm` : '--'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* 5-Zone HRR Distribution */}
+          {(hrZones.length > 0 || !isEffectiveLoading) && (
+            <section className="mt-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3
+                  className="text-xs font-semibold font-cjk tracking-[0.02em]"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  心率区间分布
+                </h3>
+                {hrZoneTotal > 0 && (
+                  <span
+                    className="text-[11px] whitespace-nowrap"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    <span className="font-cjk">区间内</span>{' '}
+                    <span className="font-din">
+                      {formatDurationClock(hrZoneTotal)}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              {hrZoneTotal > 0 ? (
+                <div className="space-y-1.5">
+                  {HR_ZONE_META.map((z, i) => {
+                    const sec = hrZones[i] > 0 ? hrZones[i] : 0;
+                    const pct = (sec / hrZoneTotal) * 100;
+                    return (
+                      <div key={z.name} className="flex items-center gap-2.5">
+                        <span
+                          className="font-din w-6 shrink-0 text-[11px] font-semibold"
+                          style={{ color: 'var(--ink)' }}
+                        >
+                          {z.name}
+                        </span>
+                        <span
+                          className="font-cjk w-7 shrink-0 text-[11px]"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          {z.desc}
+                        </span>
+                        <div
+                          className="h-2 flex-1 overflow-hidden rounded-[2px]"
+                          style={{ backgroundColor: 'var(--surface-subtle)' }}
+                        >
+                          <div
+                            className="h-full rounded-[2px]"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, pct))}%`,
+                              backgroundColor: z.color,
+                            }}
+                          />
+                        </div>
+                        <span
+                          className="font-din w-11 shrink-0 text-right text-[11px]"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          {pct.toFixed(1)}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="rounded-[4px] border px-3.5 py-2.5 text-[11px] font-cjk"
+                  style={{
+                    borderColor: 'var(--line)',
+                    backgroundColor: 'var(--surface-subtle)',
+                    color: 'var(--ink-muted)',
+                  }}
+                >
+                  {hasAnyHrEvidence
+                    ? '本次心率全程低于 Z1 下界，未计入心率区间。'
+                    : '本次未记录到心率数据。'}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Pure-SVG HR & Elevation Profile */}
+          {showProfileChart && (
+            <section className="mt-5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3
+                  className="text-xs font-semibold font-cjk tracking-[0.02em]"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  心率 &amp; 爬升剖面
+                </h3>
+                <div
+                  className="flex items-center gap-3 text-[11px] font-cjk"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-0.5 w-3 rounded-[1px]"
+                      style={{ backgroundColor: 'var(--iris)' }}
+                    />
+                    心率
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-0.5 w-3 rounded-[1px]"
+                      style={{ backgroundColor: 'var(--ink-muted)' }}
+                    />
+                    爬升
+                  </span>
+                </div>
+              </div>
+              <HrElevationChart splits={splits} />
+            </section>
+          )}
+
+          {/* Optional Story Note */}
+          {activeRun.storyNote && (
+            <section
+              className="mt-5 rounded-[4px] border px-3.5 py-3 text-xs leading-relaxed font-cjk"
+              style={{
+                borderColor: 'var(--line)',
+                backgroundColor: 'var(--surface-subtle)',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              <span
+                className="mr-1.5 font-semibold"
+                style={{ color: 'var(--ink)' }}
+              >
+                备注
+              </span>
+              {activeRun.storyNote}
+            </section>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+export default ActivityDetailDrawer;
