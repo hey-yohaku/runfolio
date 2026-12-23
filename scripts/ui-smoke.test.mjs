@@ -181,13 +181,12 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
       [38.42, 112.74],
     ],
     splits: [
-      { km: 1, distanceKm: 1, durationSec: 285, paceSec: 285, hr: 152, cadence: 180, elevM: 6 },
-      { km: 2, distanceKm: 1, durationSec: 256, paceSec: 256, hr: 168, cadence: 186, elevM: 12 },
-      { km: 3, distanceKm: 0.24, durationSec: 63, paceSec: 262, hr: 171, cadence: 184, elevM: 0 },
-    ],
-    laps: [
-      { km: 1, distanceKm: 0.78, durationSec: 180, paceSec: 231, hr: 174, cadence: 188, elevM: 4 },
-      { km: 2, distanceKm: 0.2, durationSec: 60, paceSec: 300, hr: 154, cadence: 172, elevM: 0 },
+      { km: 1, distanceKm: 2, durationSec: 699, paceSec: 350, hr: 132, cadence: 180, elevM: 17, intensity: 'warmup' },
+      { km: 2, distanceKm: 0.68, durationSec: 180, paceSec: 265, hr: 172, cadence: 188, elevM: 4, intensity: 'active' },
+      { km: 3, distanceKm: 0.16, durationSec: 60, paceSec: 375, hr: 152, cadence: 170, elevM: 0, intensity: 'rest' },
+      { km: 4, distanceKm: 0.7, durationSec: 180, paceSec: 257, hr: 176, cadence: 190, elevM: 12, intensity: 'active' },
+      { km: 5, distanceKm: 0, durationSec: 60, paceSec: 0, hr: 140, cadence: 0, elevM: 0, intensity: 'rest' },
+      { km: 6, distanceKm: 1.82, durationSec: 650, paceSec: 357, hr: 142, cadence: 178, elevM: 2, intensity: 'cooldown' },
     ],
     hrZones: [120, 540, 920, 880, 280],
   };
@@ -210,26 +209,35 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
   assert.match(fullHtml, /忻州 · 云中河景区/);
   assert.match(fullHtml, /GPS 轨迹/);
   assert.match(fullHtml, /分段配速/);
-  assert.match(fullHtml, /每公里分段/);
-  assert.match(fullHtml, /训练分段/);
-  assert.match(fullHtml, /0\.24 km/);
-  assert.match(fullHtml, /04:16/);
-  assert.match(fullHtml, /186/);
+  assert.doesNotMatch(fullHtml, /每公里分段|训练分段/);
+  assert.match(fullHtml, /热身/);
+  assert.match(fullHtml, /间歇/);
+  assert.match(fullHtml, /休息/);
+  assert.match(fullHtml, /放松/);
+  assert.match(fullHtml, /03:00/);
+  assert.match(fullHtml, /01:00/);
+  assert.match(fullHtml, /0\.68 km/);
+  assert.match(fullHtml, /0\.00 km/);
+  assert.match(fullHtml, /4&#x27;17&quot;/);
+  assert.match(fullHtml, /最慢<\/span> <span class="font-din">5&#x27;57&quot;<\/span>/);
+  assert.match(fullHtml, /190/);
   assert.match(fullHtml, /\+12m/);
   assert.match(fullHtml, /0m/);
-  assert.match(fullHtml, /2\.24K/);
+  assert.match(fullHtml, />2K</);
+  assert.match(fullHtml, />5\.4K</);
   assert.match(fullHtml, /心率区间分布/);
   assert.match(fullHtml, /Z4/);
   assert.match(fullHtml, /心率 &amp; 爬升剖面/);
 
   const standardSplitsHtml = renderToStaticMarkup(
     React.createElement(ActivityDetailDrawer, {
-      run: baseRun,
+      run: { ...baseRun, title: '忻州市 跑步', runType: 'easy', distanceKm: 12.86 },
       telemetry: {
         route: telemetry.route,
         splits: [
-          { km: 1, paceSec: 285, hr: 152, elevM: 6 },
-          { km: 2, paceSec: 256, hr: 168, elevM: 0 },
+          { km: 1, distanceKm: 1, durationSec: 344, paceSec: 344, hr: 124, elevM: 9 },
+          { km: 2, distanceKm: 1, durationSec: 336, paceSec: 336, hr: 131, elevM: 0 },
+          { km: 13, distanceKm: 0.86, durationSec: 322, paceSec: 374, hr: 142, elevM: 2 },
         ],
         hrZones: telemetry.hrZones,
       },
@@ -238,9 +246,15 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
       onClose: () => {},
     })
   );
-  assert.doesNotMatch(standardSplitsHtml, /训练分段/);
-  assert.match(standardSplitsHtml, /04:45/);
+  assert.doesNotMatch(standardSplitsHtml, /每公里分段|训练分段/);
+  assert.doesNotMatch(standardSplitsHtml, /热身|休息|放松/);
+  assert.match(standardSplitsHtml, /1\.00 km/);
+  assert.match(standardSplitsHtml, /0\.86 km/);
+  assert.match(standardSplitsHtml, /05:44/);
+  assert.match(standardSplitsHtml, /05:36/);
   assert.match(standardSplitsHtml, /0m/);
+  assert.match(standardSplitsHtml, />1K</);
+  assert.match(standardSplitsHtml, />2\.9K</);
 
   const loadingHtml = renderToStaticMarkup(
     React.createElement(ActivityDetailDrawer, {
