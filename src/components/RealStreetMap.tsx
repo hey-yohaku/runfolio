@@ -19,14 +19,23 @@ interface RealStreetMapProps {
   className?: string;
 }
 
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ESRI_WORLD_STREET_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
 const ESRI_LIGHT_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 const ESRI_DARK_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-const TILE_ATTR =
-  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
+const ESRI_DARK_GRAY_REF_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
 const ESRI_ATTR = '&copy; Esri';
+const ESRI_STREETS_ATTR = '&copy; Esri, OpenStreetMap';
+
+function setTileLayersOpacity(layers: L.TileLayer[] | null, opacity: number) {
+  if (!layers) return;
+  for (let i = 0; i < layers.length; i++) {
+    layers[i].setOpacity(opacity);
+  }
+}
 
 function clearLayerGroupCleanly(group: L.LayerGroup | null) {
   if (!group) return;
@@ -103,8 +112,8 @@ export const RealStreetMap = memo(function RealStreetMap({
 }: RealStreetMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const lightLayerRef = useRef<L.TileLayer | null>(null);
-  const darkLayerRef = useRef<L.TileLayer | null>(null);
+  const lightLayersRef = useRef<L.TileLayer[] | null>(null);
+  const darkLayersRef = useRef<L.TileLayer[] | null>(null);
   const ensureLayerRef = useRef<((which: 'light' | 'dark', opacity: number) => void) | null>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -143,6 +152,7 @@ export const RealStreetMap = memo(function RealStreetMap({
     const map = L.map(el, {
       center: [31.206, 121.486],
       zoom: 13,
+      maxZoom: mapStyle === 'minimal' ? 16 : 18,
       zoomControl: zoomVisible,
       dragging: interactive && dragEnabled,
       scrollWheelZoom: false,
@@ -166,6 +176,11 @@ export const RealStreetMap = memo(function RealStreetMap({
     mapRef.current = map;
 
     const timer = window.setTimeout(() => syncMapSizeIfChanged(map, el), 120);
+    // Extra invalidateSize after the 280ms sliding bottom sheet entrance completes
+    const settleTimer = window.setTimeout(() => {
+      if (mapRef.current !== map || el.clientWidth <= 0 || el.clientHeight <= 0) return;
+      map.invalidateSize({ animate: false });
+    }, 300);
     let lastW = el.clientWidth;
     let lastH = el.clientHeight;
     let rafId = 0;
@@ -197,12 +212,13 @@ export const RealStreetMap = memo(function RealStreetMap({
 
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(settleTimer);
       if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       clearLayerGroupCleanly(baseLayerGroupRef.current);
       clearLayerGroupCleanly(focusLayerGroupRef.current);
-      lightLayerRef.current = null;
-      darkLayerRef.current = null;
+      lightLayersRef.current = null;
+      darkLayersRef.current = null;
       ensureLayerRef.current = null;
       activeBoundsRef.current = null;
       lastFittedKeyRef.current = '';
@@ -242,62 +258,90 @@ export const RealStreetMap = memo(function RealStreetMap({
 
     const teardown = () => {
       clearPrewarmSchedule();
-      for (const layer of [lightLayerRef.current, darkLayerRef.current]) {
-        if (!layer) continue;
-        layer.off();
-        if (mapRef.current === map) map.removeLayer(layer);
+      for (const group of [lightLayersRef.current, darkLayersRef.current]) {
+        if (!group) continue;
+        for (const layer of group) {
+          layer.off();
+          if (mapRef.current === map) map.removeLayer(layer);
+        }
       }
-      lightLayerRef.current = null;
-      darkLayerRef.current = null;
+      lightLayersRef.current = null;
+      darkLayersRef.current = null;
     };
 
     teardown();
+    map.setMaxZoom(mapStyle === 'minimal' ? 16 : 18);
 
-    const createLayer = (which: 'light' | 'dark') => {
-      const url =
-        which === 'dark'
-          ? ESRI_DARK_GRAY_URL
-          : mapStyle === 'minimal'
-            ? ESRI_LIGHT_GRAY_URL
-            : OSM_TILE_URL;
+    const createLayers = (which: 'light' | 'dark'): L.TileLayer[] => {
+      let layers: L.TileLayer[];
+      if (mapStyle === 'minimal') {
+        const url = which === 'dark' ? ESRI_DARK_GRAY_URL : ESRI_LIGHT_GRAY_URL;
+        layers = [
+          L.tileLayer(url, {
+            attribution: ESRI_ATTR,
+            maxZoom: 16,
+            opacity: 0,
+          }),
+        ];
+      } else if (which === 'dark') {
+        layers = [
+          L.tileLayer(ESRI_DARK_GRAY_URL, {
+            attribution: ESRI_STREETS_ATTR,
+            maxNativeZoom: 16,
+            maxZoom: 18,
+            opacity: 0,
+            zIndex: 1,
+          }),
+          L.tileLayer(ESRI_DARK_GRAY_REF_URL, {
+            attribution: '',
+            maxNativeZoom: 16,
+            maxZoom: 18,
+            opacity: 0,
+            zIndex: 2,
+          }),
+        ];
+      } else {
+        layers = [
+          L.tileLayer(ESRI_WORLD_STREET_URL, {
+            attribution: ESRI_STREETS_ATTR,
+            maxZoom: 18,
+            opacity: 0,
+            zIndex: 1,
+          }),
+        ];
+      }
+
       let tileErrors = 0;
-      const layer = L.tileLayer(url, {
-        attribution: which === 'dark' || mapStyle === 'minimal' ? ESRI_ATTR : TILE_ATTR,
-        maxZoom: mapStyle === 'minimal' ? 16 : 19,
-        opacity: 0,
-      });
-      layer.on('tileerror', () => {
+      const primary = layers[0];
+      primary.on('tileerror', () => {
         if (cancelled) return;
         tileErrors += 1;
         if (tileErrors >= 4) {
           setTileOffline((prev) => (prev ? prev : true));
         }
       });
-      layer.on('tileload', () => {
+      primary.on('tileload', () => {
         if (cancelled) return;
         tileErrors = 0;
         setTileOffline((prev) => (prev ? false : prev));
       });
-      layer.addTo(map);
+      for (const layer of layers) {
+        layer.addTo(map);
+      }
       syncAttributionLinksTabIndex(containerRef.current, interactiveRef.current);
-      return layer;
+      return layers;
     };
 
     const ensure = (which: 'light' | 'dark', opacity: number) => {
-      if (which === 'dark' && mapStyle !== 'minimal') {
-        // OSM streets tiles are shared by both themes (CSS filter handles dark mode)
-        which = 'light';
-      }
-      const ref = which === 'dark' ? darkLayerRef : lightLayerRef;
-      let layer = ref.current;
-      if (!layer) {
-        layer = createLayer(which);
-        ref.current = layer;
+      const ref = which === 'dark' ? darkLayersRef : lightLayersRef;
+      let layers = ref.current;
+      if (!layers) {
+        layers = createLayers(which);
+        ref.current = layers;
         // Defer opposite-theme tile pre-warming until browser idle (skip under Save-Data)
-        layer.once('load', () => {
+        layers[0].once('load', () => {
           if (cancelled || mapRef.current !== map) return;
           const other: 'light' | 'dark' = which === 'dark' ? 'light' : 'dark';
-          if (mapStyle !== 'minimal' && other === 'dark') return;
           const saveData = Boolean(
             (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
           );
@@ -320,7 +364,7 @@ export const RealStreetMap = memo(function RealStreetMap({
           }
         });
       }
-      layer.setOpacity(opacity);
+      setTileLayersOpacity(layers, opacity);
     };
 
     ensureLayerRef.current = ensure;
@@ -343,10 +387,10 @@ export const RealStreetMap = memo(function RealStreetMap({
     if (!ensure || !tilesUnlocked) return;
     if (theme === 'dark') {
       ensure('dark', 1);
-      lightLayerRef.current?.setOpacity(0);
+      setTileLayersOpacity(lightLayersRef.current, 0);
     } else {
       ensure('light', 1);
-      darkLayerRef.current?.setOpacity(0);
+      setTileLayersOpacity(darkLayersRef.current, 0);
     }
   }, [theme, tilesUnlocked]);
 
@@ -431,23 +475,22 @@ export const RealStreetMap = memo(function RealStreetMap({
       const isMinimal = mapStyle === 'minimal';
 
       if (!isMinimal) {
-        // Subtle translucent casing for full replay view
+        // Crisp outer surface casing so the active GPS route pops over real colored streets
         L.polyline(focusedRun.gpsPoints, {
-          color: irisPrimary,
-          weight: 8,
-          opacity: 0.18,
+          color: 'var(--surface)',
+          weight: 6.5,
+          opacity: 0.85,
           lineJoin: 'round',
           lineCap: 'round',
           interactive: false,
         }).addTo(focusGroup);
       }
 
-      // Crisp dotted Periwinkle route (honoring the Dribbble map card!)
       const activePoly = L.polyline(focusedRun.gpsPoints, {
         color: irisPrimary,
-        weight: isMinimal ? 2.4 : 3.2,
+        weight: isMinimal ? 2.4 : 3.6,
         opacity: 0.98,
-        dashArray: isMinimal ? '1.5 5' : '3 6',
+        dashArray: isMinimal ? '1.5 5' : undefined,
         lineJoin: 'round',
         lineCap: 'round',
       }).addTo(focusGroup);
@@ -499,8 +542,9 @@ export const RealStreetMap = memo(function RealStreetMap({
                 maxZoom: 15,
               });
             } else {
+              const shouldFly = hasFittedOnceRef.current && !prefersReduced;
               hasFittedOnceRef.current = true;
-              if (prefersReduced) {
+              if (!shouldFly) {
                 map.fitBounds(bounds, {
                   paddingTopLeft: [leftPaddingPx, 36],
                   paddingBottomRight: [36, bottomPaddingPx],

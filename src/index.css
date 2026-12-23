@@ -257,11 +257,11 @@
 }
 
 [data-theme="light"] .map-style-streets .leaflet-tile-pane {
-  filter: grayscale(1) brightness(1.06) contrast(0.92);
+  filter: saturate(0.92) contrast(0.98);
 }
 
 [data-theme="dark"] .map-style-streets .leaflet-tile-pane {
-  filter: invert(1) grayscale(1) brightness(0.76) contrast(1.08);
+  filter: brightness(1.12) contrast(1.18);
 }
 
 [data-theme="light"] .map-style-minimal .leaflet-tile-pane {
@@ -428,7 +428,7 @@
   border-radius: 3px;
 }
 
-/* Activity detail drawer & mobile bottom sheet (interruptible composite transitions) */
+/* Activity detail bottom-up sheet (unified interruptible composite transitions) */
 .activity-drawer-backdrop {
   background-color: var(--scrim);
   backdrop-filter: blur(3px);
@@ -444,40 +444,22 @@
 
 .activity-drawer-panel {
   transform: translate3d(0, 0, 0);
-  transition: transform 260ms var(--ease-out);
+  transition: transform 280ms cubic-bezier(0.23, 1, 0.32, 1);
   will-change: transform;
 }
 
 .activity-drawer-panel[data-state="closing"] {
+  transform: translate3d(0, 100%, 0);
   pointer-events: none;
-  transition: transform 200ms var(--ease-out);
-}
-
-@media (max-width: 639.98px) {
-  .activity-drawer-panel[data-state="closing"] {
-    transform: translate3d(0, 100%, 0);
-  }
-  @starting-style {
-    .activity-drawer-panel[data-state="open"] {
-      transform: translate3d(0, 100%, 0);
-    }
-  }
-}
-
-@media (min-width: 640px) {
-  .activity-drawer-panel[data-state="closing"] {
-    transform: translate3d(100%, 0, 0);
-  }
-  @starting-style {
-    .activity-drawer-panel[data-state="open"] {
-      transform: translate3d(100%, 0, 0);
-    }
-  }
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @starting-style {
   .activity-drawer-backdrop[data-state="open"] {
     opacity: 0;
+  }
+  .activity-drawer-panel[data-state="open"] {
+    transform: translate3d(0, 100%, 0);
   }
 }
 

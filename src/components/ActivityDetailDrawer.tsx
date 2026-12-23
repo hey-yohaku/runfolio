@@ -48,6 +48,18 @@ export interface ActivityDetailDrawerProps {
   onClose: () => void;
 }
 
+type ExtendedRunSplit = RunSplit & {
+  lapIndex?: number;
+  distanceKm?: number;
+  durationSec?: number;
+  cadence?: number;
+};
+
+type ExtendedTelemetryDetail = RunTelemetryDetail & {
+  splits: ExtendedRunSplit[];
+  laps?: ExtendedRunSplit[];
+};
+
 const EMPTY_RUNS: RunActivity[] = [];
 const EXIT_DURATION_MS = 200;
 const REDUCED_EXIT_DURATION_MS = 150;
@@ -182,8 +194,26 @@ function buildXAxisTickIndices(splits: readonly RunSplit[], plotW: number): numb
   return indices;
 }
 
+function formatSplitAxisKm(
+  splits: readonly ExtendedRunSplit[],
+  idx: number
+): string {
+  const s = splits[idx];
+  if (
+    idx === splits.length - 1 &&
+    typeof s.distanceKm === 'number' &&
+    Number.isFinite(s.distanceKm) &&
+    s.distanceKm > 0 &&
+    s.distanceKm < 0.98
+  ) {
+    const baseKm = Math.max(0, (s.km || idx + 1) - 1);
+    return `${formatDistance(baseKm + s.distanceKm, 2)}K`;
+  }
+  return `${s.km}K`;
+}
+
 interface HrElevationChartProps {
-  splits: readonly RunSplit[];
+  splits: readonly ExtendedRunSplit[];
 }
 
 const HrElevationChart = memo(function HrElevationChart({
@@ -483,7 +513,7 @@ const HrElevationChart = memo(function HrElevationChart({
                 fontSize="11"
                 fill="var(--ink-muted)"
               >
-                {splits[splitIdx].km}K
+                {formatSplitAxisKm(splits, splitIdx)}
               </text>
             );
           })}
@@ -550,7 +580,9 @@ const HrElevationChart = memo(function HrElevationChart({
               color: 'var(--ink)',
             }}
           >
-            <div className="font-din font-bold leading-none">{activeSplit.km}K</div>
+            <div className="font-din font-bold leading-none">
+              {safeIdx !== null ? formatSplitAxisKm(splits, safeIdx) : `${activeSplit.km}K`}
+            </div>
             <div className="mt-1 font-cjk leading-none" style={{ color: 'var(--iris)' }}>
               心率{' '}
               <span className="font-din font-semibold">
@@ -584,6 +616,7 @@ export function ActivityDetailDrawer({
   const [latchedTelemetry, setLatchedTelemetry] = useState<
     RunTelemetryDetail | null | undefined
   >(telemetry);
+  const [splitMode, setSplitMode] = useState<'splits' | 'laps'>('splits');
 
   const panelRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -701,6 +734,7 @@ export function ActivityDetailDrawer({
   const isEffectiveLoading = Boolean(run && isTelemetryLoading);
 
   useEffect(() => {
+    setSplitMode('splits');
     if (activeRun?.id && scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -725,10 +759,11 @@ export function ActivityDetailDrawer({
     return { ...activeRun, gpsPoints: route };
   }, [activeRun, route]);
 
-  const splits = useMemo<RunSplit[]>(() => {
+  const splits = useMemo<ExtendedRunSplit[]>(() => {
     if (!activeRun) return [];
-    if (activeTelemetry?.splits?.length) return activeTelemetry.splits;
-    if (activeRun.splits?.length) return activeRun.splits;
+    const teleSplits = (activeTelemetry as ExtendedTelemetryDetail | null | undefined)?.splits;
+    if (teleSplits?.length) return teleSplits;
+    if (activeRun.splits?.length) return activeRun.splits as ExtendedRunSplit[];
     return (activeRun.paceSplits ?? []).map((p, i) => ({
       km: i + 1,
       paceSec: p,
@@ -737,11 +772,24 @@ export function ActivityDetailDrawer({
     }));
   }, [activeRun, activeTelemetry]);
 
+  const laps = useMemo<ExtendedRunSplit[]>(() => {
+    if (!activeRun) return [];
+    const teleLaps = (activeTelemetry as ExtendedTelemetryDetail | null | undefined)?.laps;
+    if (teleLaps?.length) return teleLaps;
+    const runLaps = (activeRun as RunActivity & { laps?: ExtendedRunSplit[] }).laps;
+    if (runLaps?.length) return runLaps;
+    return [];
+  }, [activeRun, activeTelemetry]);
+
+  const hasLaps = laps.length > 0;
+  const effectiveSplitMode = hasLaps ? splitMode : 'splits';
+  const displayedSplits = effectiveSplitMode === 'laps' ? laps : splits;
+
   const { fastest, slowest } = useMemo(() => {
     let min = Infinity;
     let max = 0;
-    for (let i = 0; i < splits.length; i++) {
-      const p = splits[i].paceSec;
+    for (let i = 0; i < displayedSplits.length; i++) {
+      const p = displayedSplits[i].paceSec;
       if (Number.isFinite(p) && p > 0) {
         if (p < min) min = p;
         if (p > max) max = p;
@@ -749,7 +797,15 @@ export function ActivityDetailDrawer({
     }
     if (min === Infinity) return { fastest: 0, slowest: 0 };
     return { fastest: min, slowest: max };
-  }, [splits]);
+  }, [displayedSplits]);
+
+  const hasSplitCadence = useMemo(
+    () =>
+      displayedSplits.some(
+        (s) => typeof s.cadence === 'number' && Number.isFinite(s.cadence) && s.cadence > 0
+      ),
+    [displayedSplits]
+  );
 
   const hrZones = useMemo<number[]>(() => {
     if (!activeRun) return [];
@@ -863,7 +919,7 @@ export function ActivityDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex max-sm:items-end sm:justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:px-6"
       aria-hidden={!isOpen || undefined}
     >
       <div
@@ -885,11 +941,11 @@ export function ActivityDetailDrawer({
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--line)',
         }}
-        className="activity-drawer-panel relative z-10 flex w-full max-sm:max-h-[90dvh] max-sm:mt-auto max-sm:rounded-t-[8px] max-sm:border-t sm:max-w-[560px] sm:h-full sm:border-l flex-col shadow-2xl focus:outline-none"
+        className="activity-drawer-panel relative z-10 w-full sm:max-w-[780px] max-h-[90dvh] sm:max-h-[86dvh] mt-auto rounded-t-[10px] border-t sm:border-x flex flex-col shadow-2xl focus:outline-none"
       >
-        {/* Mobile sheet drag-bar indicator */}
+        {/* Top sheet drag-bar indicator */}
         <div
-          className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0"
+          className="flex justify-center pt-2.5 pb-0.5 shrink-0"
           aria-hidden="true"
         >
           <span
@@ -898,9 +954,9 @@ export function ActivityDetailDrawer({
           />
         </div>
 
-        {/* Sticky Drawer Header */}
+        {/* Sticky Sheet Header */}
         <div
-          className="flex items-start justify-between gap-3 border-b px-5 py-4 shrink-0"
+          className="flex items-start justify-between gap-3 border-b px-5 sm:px-7 py-3.5 sm:py-4 shrink-0"
           style={{ borderColor: 'var(--line)' }}
         >
           <div className="min-w-0">
@@ -972,7 +1028,7 @@ export function ActivityDetailDrawer({
         {/* Scrollable Telemetry Body */}
         <div
           ref={scrollBodyRef}
-          className="flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-7 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         >
           {/* Primary Distance Readout */}
           <div className="flex items-baseline gap-2">
@@ -1031,7 +1087,7 @@ export function ActivityDetailDrawer({
               GPS 轨迹
             </h3>
             <div
-              className="relative isolate h-[216px] w-full rounded-[4px] border overflow-hidden"
+              className="relative isolate h-[220px] sm:h-[252px] w-full rounded-[4px] border overflow-hidden"
               style={{
                 borderColor: 'var(--line)',
                 backgroundColor: 'var(--surface-subtle)',
@@ -1102,22 +1158,79 @@ export function ActivityDetailDrawer({
             </div>
           </section>
 
-          {/* Per-Kilometer Splits */}
+          {/* Garmin Connect Native Splits & Workout Laps */}
           <section className="mt-5">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3
-                className="text-xs font-semibold font-cjk tracking-[0.02em]"
-                style={{ color: 'var(--ink-secondary)' }}
-              >
-                每公里分段配速
-              </h3>
-              {splits.length > 0 && fastest > 0 && (
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3
+                  className="text-xs font-semibold font-cjk tracking-[0.02em]"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  分段配速
+                </h3>
+
+                {hasLaps && (
+                  <div
+                    role="group"
+                    aria-label="分段切换"
+                    className="inline-flex items-center rounded-[5px] border p-0.5"
+                    style={{
+                      borderColor: 'var(--line)',
+                      backgroundColor: 'var(--surface-subtle)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={effectiveSplitMode === 'splits'}
+                      onClick={() => setSplitMode('splits')}
+                      className="rounded-[3.5px] px-2.5 py-1 text-[11px] font-cjk font-semibold leading-none cursor-pointer transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100"
+                      style={{
+                        backgroundColor:
+                          effectiveSplitMode === 'splits'
+                            ? 'var(--iris-bright)'
+                            : 'transparent',
+                        color:
+                          effectiveSplitMode === 'splits'
+                            ? 'var(--on-iris)'
+                            : 'var(--ink-secondary)',
+                      }}
+                    >
+                      每公里分段
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={effectiveSplitMode === 'laps'}
+                      onClick={() => setSplitMode('laps')}
+                      className="rounded-[3.5px] px-2.5 py-1 text-[11px] font-cjk font-semibold leading-none cursor-pointer transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:active:scale-100"
+                      style={{
+                        backgroundColor:
+                          effectiveSplitMode === 'laps'
+                            ? 'var(--iris-bright)'
+                            : 'transparent',
+                        color:
+                          effectiveSplitMode === 'laps'
+                            ? 'var(--on-iris)'
+                            : 'var(--ink-secondary)',
+                      }}
+                    >
+                      训练分段
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {displayedSplits.length > 0 && fastest > 0 && (
                 <span
                   className="text-[11px] whitespace-nowrap"
                   style={{ color: 'var(--ink-muted)' }}
                 >
                   <span className="font-cjk">最快</span>{' '}
-                  <span className="font-din">{formatPace(fastest)}</span>
+                  <span
+                    className="font-din font-semibold"
+                    style={{ color: 'var(--iris)' }}
+                  >
+                    {formatPace(fastest)}
+                  </span>
                   {' · '}
                   <span className="font-cjk">最慢</span>{' '}
                   <span className="font-din">{formatPace(slowest)}</span>
@@ -1125,7 +1238,7 @@ export function ActivityDetailDrawer({
               )}
             </div>
 
-            {splits.length === 0 ? (
+            {displayedSplits.length === 0 ? (
               <div
                 className="rounded-[4px] border px-4 py-5 text-center text-xs font-cjk"
                 style={{
@@ -1137,70 +1250,252 @@ export function ActivityDetailDrawer({
                 {isEffectiveLoading ? '正在加载…' : '该记录暂无分段数据'}
               </div>
             ) : (
-              <div className="space-y-1.5">
-                {splits.map((s, i) => {
-                  const isFastest = fastest > 0 && s.paceSec === fastest;
-                  const norm =
-                    s.paceSec > 0 && paceSpan > 0
-                      ? (slowest - s.paceSec) / paceSpan
-                      : s.paceSec > 0
-                        ? 1
-                        : 0;
-                  const fillRatio = 0.42 + Math.max(0, Math.min(1, norm)) * 0.58;
-                  const widthPct = Math.round(fillRatio * 1000) / 10;
-
-                  return (
-                    <div key={`${s.km}-${i}`} className="flex items-center gap-2">
-                      <span
-                        className="font-din w-8 shrink-0 text-right text-[11px] font-semibold"
-                        style={{ color: 'var(--ink-muted)' }}
-                      >
-                        {s.km}K
-                      </span>
-
+              <div
+                role="table"
+                aria-label="分段配速表"
+                className="rounded-[6px] border overflow-hidden"
+                style={{
+                  borderColor: 'var(--line)',
+                  backgroundColor: 'var(--surface)',
+                }}
+              >
+                <div role="rowgroup">
+                  <div
+                    role="row"
+                    className="flex items-center gap-1.5 sm:gap-3 border-b px-2.5 sm:px-4 py-2 text-[11px] font-cjk font-medium"
+                    style={{
+                      borderColor: 'var(--line)',
+                      backgroundColor: 'var(--surface-subtle)',
+                      color: 'var(--ink-muted)',
+                    }}
+                  >
+                    <div
+                      role="columnheader"
+                      className="w-10 sm:w-[88px] shrink-0 whitespace-nowrap"
+                    >
+                      分段
+                    </div>
+                    <div
+                      role="columnheader"
+                      className="w-10 sm:w-14 shrink-0 whitespace-nowrap"
+                    >
+                      配速
+                    </div>
+                    <div
+                      role="columnheader"
+                      aria-label="配速条"
+                      className="flex-1 min-w-[36px]"
+                    />
+                    <div
+                      role="columnheader"
+                      className="w-10 sm:w-14 shrink-0 text-right whitespace-nowrap"
+                    >
+                      用时
+                    </div>
+                    <div
+                      role="columnheader"
+                      className="w-8 sm:w-16 shrink-0 text-right whitespace-nowrap"
+                    >
+                      心率
+                    </div>
+                    {hasSplitCadence && (
                       <div
-                        className="h-5 flex-1 overflow-hidden rounded-[3px]"
-                        style={{ backgroundColor: 'var(--surface-subtle)' }}
+                        role="columnheader"
+                        className="hidden sm:block sm:w-16 shrink-0 text-right whitespace-nowrap"
+                      >
+                        步频
+                      </div>
+                    )}
+                    <div
+                      role="columnheader"
+                      className="w-9 sm:w-12 shrink-0 text-right whitespace-nowrap"
+                    >
+                      爬升
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  role="rowgroup"
+                  className="divide-y"
+                  style={{ borderColor: 'var(--line)' }}
+                >
+                  {displayedSplits.map((s, i) => {
+                    const rowNum = s.lapIndex ?? s.km ?? i + 1;
+                    const hasValidDist =
+                      typeof s.distanceKm === 'number' &&
+                      Number.isFinite(s.distanceKm) &&
+                      s.distanceKm > 0;
+                    const showCustomDist =
+                      hasValidDist &&
+                      (effectiveSplitMode === 'laps' ||
+                        (i === displayedSplits.length - 1 && s.distanceKm! < 0.98) ||
+                        Math.abs(s.distanceKm! - 1) >= 0.03);
+
+                    const isFastest = fastest > 0 && s.paceSec === fastest;
+                    const norm =
+                      s.paceSec > 0 && paceSpan > 0
+                        ? (slowest - s.paceSec) / paceSpan
+                        : s.paceSec > 0
+                          ? 1
+                          : 0;
+                    const fillRatio =
+                      s.paceSec > 0
+                        ? 0.32 + Math.max(0, Math.min(1, norm)) * 0.68
+                        : 0;
+                    const widthPct = Math.round(fillRatio * 1000) / 10;
+
+                    const effectiveDurationSec =
+                      typeof s.durationSec === 'number' &&
+                      Number.isFinite(s.durationSec) &&
+                      s.durationSec > 0
+                        ? s.durationSec
+                        : s.paceSec > 0
+                          ? Math.round(
+                              s.paceSec * (hasValidDist ? s.distanceKm! : 1)
+                            )
+                          : 0;
+
+                    const elevVal = Number.isFinite(s.elevM)
+                      ? Math.round(s.elevM)
+                      : 0;
+
+                    return (
+                      <div
+                        key={`${effectiveSplitMode}-${rowNum}-${i}`}
+                        role="row"
+                        style={{ borderColor: 'var(--line)' }}
+                        className="flex items-center gap-1.5 sm:gap-3 px-2.5 sm:px-4 py-2 transition-colors duration-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-hover)]"
                       >
                         <div
-                          className="flex h-full items-center justify-between gap-1.5 rounded-[3px] px-2"
-                          style={{
-                            width: `${widthPct}%`,
-                            backgroundColor: isFastest
-                              ? 'var(--iris-bright)'
-                              : 'var(--iris-soft)',
-                          }}
+                          role="cell"
+                          className="w-10 sm:w-[88px] shrink-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-1.5 leading-tight"
                         >
                           <span
-                            className="font-din text-[10px] font-medium whitespace-nowrap"
+                            className="font-din text-xs font-semibold"
+                            style={{ color: 'var(--ink)' }}
+                          >
+                            {rowNum}
+                          </span>
+                          {showCustomDist && (
+                            <span
+                              className="font-din text-[10px] sm:text-[11px] font-medium whitespace-nowrap"
+                              style={{ color: 'var(--ink-muted)' }}
+                            >
+                              {s.distanceKm!.toFixed(2)} km
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          role="cell"
+                          className="w-10 sm:w-14 shrink-0 font-din text-xs font-bold whitespace-nowrap"
+                          style={{
+                            color: isFastest ? 'var(--iris)' : 'var(--ink)',
+                          }}
+                        >
+                          {formatPace(s.paceSec)}
+                        </div>
+
+                        <div
+                          role="cell"
+                          className="flex-1 min-w-[36px] flex items-center"
+                        >
+                          <div
+                            className="h-2 sm:h-2.5 w-full overflow-hidden rounded-full"
+                            style={{ backgroundColor: 'var(--surface-subtle)' }}
+                          >
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${widthPct}%`,
+                                backgroundColor: isFastest
+                                  ? 'var(--iris-bright)'
+                                  : 'rgba(var(--iris-rgb), 0.38)',
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <div
+                          role="cell"
+                          className="w-10 sm:w-14 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          {effectiveDurationSec > 0
+                            ? formatDurationClock(effectiveDurationSec)
+                            : '--'}
+                        </div>
+
+                        <div
+                          role="cell"
+                          className="w-8 sm:w-16 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                          style={{
+                            color: s.hr > 0 ? 'var(--ink)' : 'var(--ink-muted)',
+                          }}
+                        >
+                          {s.hr > 0 ? (
+                            <>
+                              <span className="font-semibold">
+                                {Math.round(s.hr)}
+                              </span>
+                              <span
+                                className="max-sm:hidden ml-0.5 text-[10px] font-normal"
+                                style={{ color: 'var(--ink-muted)' }}
+                              >
+                                bpm
+                              </span>
+                            </>
+                          ) : (
+                            '--'
+                          )}
+                        </div>
+
+                        {hasSplitCadence && (
+                          <div
+                            role="cell"
+                            className="hidden sm:block sm:w-16 shrink-0 text-right font-din text-xs whitespace-nowrap"
                             style={{
-                              color: isFastest
-                                ? 'rgba(var(--on-iris-rgb), 0.78)'
+                              color:
+                                s.cadence && s.cadence > 0
+                                  ? 'var(--ink-secondary)'
+                                  : 'var(--ink-muted)',
+                            }}
+                          >
+                            {s.cadence && s.cadence > 0 ? (
+                              <>
+                                <span className="font-medium">
+                                  {Math.round(s.cadence)}
+                                </span>
+                                <span
+                                  className="ml-0.5 text-[10px] font-normal"
+                                  style={{ color: 'var(--ink-muted)' }}
+                                >
+                                  spm
+                                </span>
+                              </>
+                            ) : (
+                              '--'
+                            )}
+                          </div>
+                        )}
+
+                        <div
+                          role="cell"
+                          className="w-9 sm:w-12 shrink-0 text-right font-din text-xs whitespace-nowrap"
+                          style={{
+                            color:
+                              elevVal > 0
+                                ? 'var(--ink-secondary)'
                                 : 'var(--ink-muted)',
-                            }}
-                          >
-                            {s.elevM > 0 ? `+${s.elevM}m` : ''}
-                          </span>
-                          <span
-                            className="font-din text-[11px] font-bold whitespace-nowrap"
-                            style={{
-                              color: isFastest ? 'var(--on-iris)' : 'var(--ink)',
-                            }}
-                          >
-                            {formatPace(s.paceSec)}
-                          </span>
+                          }}
+                        >
+                          {elevVal > 0 ? `+${elevVal}m` : '0m'}
                         </div>
                       </div>
-
-                      <span
-                        className="font-din w-14 shrink-0 whitespace-nowrap text-right text-[11px]"
-                        style={{ color: 'var(--ink-muted)' }}
-                      >
-                        {s.hr > 0 ? `${s.hr} bpm` : '--'}
-                      </span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>

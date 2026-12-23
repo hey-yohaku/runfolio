@@ -181,9 +181,13 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
       [38.42, 112.74],
     ],
     splits: [
-      { km: 1, paceSec: 285, hr: 152, elevM: 6 },
-      { km: 2, paceSec: 256, hr: 168, elevM: 12 },
-      { km: 3, paceSec: 262, hr: 171, elevM: 4 },
+      { km: 1, distanceKm: 1, durationSec: 285, paceSec: 285, hr: 152, cadence: 180, elevM: 6 },
+      { km: 2, distanceKm: 1, durationSec: 256, paceSec: 256, hr: 168, cadence: 186, elevM: 12 },
+      { km: 3, distanceKm: 0.24, durationSec: 63, paceSec: 262, hr: 171, cadence: 184, elevM: 0 },
+    ],
+    laps: [
+      { km: 1, distanceKm: 0.78, durationSec: 180, paceSec: 231, hr: 174, cadence: 188, elevM: 4 },
+      { km: 2, distanceKm: 0.2, durationSec: 60, paceSec: 300, hr: 154, cadence: 172, elevM: 0 },
     ],
     hrZones: [120, 540, 920, 880, 280],
   };
@@ -200,14 +204,43 @@ test('ActivityDetailDrawer SSR 渲染完整遥测面板与加载/边界状态', 
   assert.match(fullHtml, /role="dialog"/);
   assert.match(fullHtml, /aria-modal="true"/);
   assert.match(fullHtml, /aria-label="关闭详情"/);
+  assert.match(fullHtml, /items-end justify-center/);
+  assert.match(fullHtml, /sm:max-w-\[780px\]/);
   assert.match(fullHtml, /NWS-10\*3min 间歇跑/);
   assert.match(fullHtml, /忻州 · 云中河景区/);
   assert.match(fullHtml, /GPS 轨迹/);
-  assert.match(fullHtml, /每公里分段配速/);
+  assert.match(fullHtml, /分段配速/);
+  assert.match(fullHtml, /每公里分段/);
+  assert.match(fullHtml, /训练分段/);
+  assert.match(fullHtml, /0\.24 km/);
+  assert.match(fullHtml, /04:16/);
+  assert.match(fullHtml, /186/);
   assert.match(fullHtml, /\+12m/);
+  assert.match(fullHtml, /0m/);
+  assert.match(fullHtml, /2\.24K/);
   assert.match(fullHtml, /心率区间分布/);
   assert.match(fullHtml, /Z4/);
   assert.match(fullHtml, /心率 &amp; 爬升剖面/);
+
+  const standardSplitsHtml = renderToStaticMarkup(
+    React.createElement(ActivityDetailDrawer, {
+      run: baseRun,
+      telemetry: {
+        route: telemetry.route,
+        splits: [
+          { km: 1, paceSec: 285, hr: 152, elevM: 6 },
+          { km: 2, paceSec: 256, hr: 168, elevM: 0 },
+        ],
+        hrZones: telemetry.hrZones,
+      },
+      isTelemetryLoading: false,
+      theme: 'dark',
+      onClose: () => {},
+    })
+  );
+  assert.doesNotMatch(standardSplitsHtml, /训练分段/);
+  assert.match(standardSplitsHtml, /04:45/);
+  assert.match(standardSplitsHtml, /0m/);
 
   const loadingHtml = renderToStaticMarkup(
     React.createElement(ActivityDetailDrawer, {
