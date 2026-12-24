@@ -261,11 +261,11 @@
 }
 
 [data-theme="light"] .map-style-streets .leaflet-tile-pane {
-  filter: saturate(0.92) contrast(0.98);
+  filter: grayscale(1) brightness(1.03) contrast(0.95);
 }
 
 [data-theme="dark"] .map-style-streets .leaflet-tile-pane {
-  filter: brightness(1.12) contrast(1.18);
+  filter: grayscale(1) brightness(0.9) contrast(1.08);
 }
 
 [data-theme="light"] .map-style-minimal .leaflet-tile-pane {

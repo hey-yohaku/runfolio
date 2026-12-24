@@ -19,10 +19,10 @@ interface RealStreetMapProps {
   className?: string;
 }
 
-const ESRI_WORLD_STREET_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
 const ESRI_LIGHT_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ESRI_LIGHT_GRAY_REF_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
 const ESRI_DARK_GRAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 const ESRI_DARK_GRAY_REF_URL =
@@ -302,11 +302,19 @@ export const RealStreetMap = memo(function RealStreetMap({
         ];
       } else {
         layers = [
-          L.tileLayer(ESRI_WORLD_STREET_URL, {
+          L.tileLayer(ESRI_LIGHT_GRAY_URL, {
             attribution: ESRI_STREETS_ATTR,
+            maxNativeZoom: 16,
             maxZoom: 18,
             opacity: 0,
             zIndex: 1,
+          }),
+          L.tileLayer(ESRI_LIGHT_GRAY_REF_URL, {
+            attribution: '',
+            maxNativeZoom: 16,
+            maxZoom: 18,
+            opacity: 0,
+            zIndex: 2,
           }),
         ];
       }
